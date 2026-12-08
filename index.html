@@ -140,7 +140,7 @@
             <h4>Fitting traces to the mean cycle</h4>
             <p>For smoother individual plots, <i>Trace curves: Fit to mean cycle</i> fits each channel of each track with the mean interpolated curve
             of the selected tracks. The template is warped in time, piecewise linearly, so that its G1/S (green onset) falls at the track's own
-            onset, then scaled and offset by least squares. The measured points are shown faintly behind the fit.</p>
+            onset, then scaled and offset by least squares. The fitted curve is then normalised to 0–1, and the measured points, shown faintly behind it, are rescaled the same way so they stay aligned with it. If the best fit would be upside down (the track does not follow the mean pattern, e.g. a cell that barely grows a cilium), that channel is shown unfitted.</p>
           </section>
           <section>
             <h4>Phase calls</h4>

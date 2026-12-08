@@ -303,7 +303,7 @@ function selectTracks() {
 let templates = {}, templateOn = NaN;
 function computeFits() {
   templates = {}; templateOn = NaN;
-  for (const t of tracks) t.fit = null;
+  for (const t of tracks) { t.fit = null; t.fitPts = null; }
   if (S.smoothMode !== 'fit' || !sel.length) return;
   const NP = 100, use = sel.filter(t => t.n >= 2);
   const ons = use.map(t => t.onFrac).filter(Number.isFinite);
@@ -322,7 +322,13 @@ function computeFits() {
       const y = t.prof[k];
       if (!y) continue;
       const x = ps.map(p => at(templates[k], p)), lf = linfit(x, y);
-      if (Number.isFinite(lf.slope)) t.fit[k] = x.map(v => lf.icpt + lf.slope * v);
+      if (!(lf.slope > 0)) continue;   // an inverted fit means the template does not describe this track: show it unfitted
+      let f = x.map(v => lf.icpt + lf.slope * v), pts = y;
+      if (S.norm) {   // normalise after fitting: the fitted curve spans 0–1, and the points get the same rescaling
+        const lo = Math.min(...f), d = Math.max(...f) - lo;
+        if (d > 0) { f = f.map(v => (v - lo) / d); pts = y.map(v => (v - lo) / d); }
+      }
+      t.fit[k] = f; t.fitPts = t.fitPts || {}; t.fitPts[k] = pts;
     }
   }
 }
@@ -515,7 +521,7 @@ function tracePlot(tr, big) {
     if (!a) continue;
     const dash = r.k === 'cilia' ? '4 3' : undefined, fitted = tr.fit && tr.fit[r.k];
     if (fitted) {   // fit to the mean cycle: measured points faint, fitted curve solid
-      layers.push({ pts: true, x: tr.tRel, y: a, c: col(r.k), r: big ? 2 : 1.2, op: 0.35 });
+      layers.push({ pts: true, x: tr.tRel, y: tr.fitPts[r.k], c: col(r.k), r: big ? 2 : 1.2, op: 0.35 });
       layers.push({ line: true, x: tr.tRel, y: fitted, c: col(r.k), w: big ? 2 : 1.5, dash });
     } else {
       layers.push({ line: true, x: tr.tRel, y: a, c: col(r.k), w: big ? 1.6 : 1.2, dash });
