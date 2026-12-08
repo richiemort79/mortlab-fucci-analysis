@@ -1,0 +1,63 @@
+# Fucci track analysis
+
+**[▶ Open the analysis page](https://richiemort79.github.io/mortlab-fucci-analysis/)**: it runs in your browser, with nothing to install. Your files are read locally and never uploaded.
+
+A web version of the plotting tools in [Fucci_Tools](https://github.com/richiemort79/fucci_tools), with migration and lineage
+analysis added. Load the results table you get from tracking Fucci cells in ImageJ, or tracks exported from the
+[Fucci simulator](https://richiemort79.github.io/mortlab-fucci-sim/). From that one table you get:
+- normalised intensity traces
+- the interpolated mean cell cycle
+- phase lengths
+- MSD and diffusion coefficients
+- origin-zeroed track plots
+- lineage trees
+
+Every plot can be saved as SVG or PNG, and every table as CSV.
+
+Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University.
+
+![The interpolated cell cycle of 160 simulated Fucci2a cells, with the mean speed through the cycle below](docs/screenshot.png)
+
+## What it does
+| Tab | What you get |
+|---|---|
+| **Intensity traces** | One plot per track: each channel smoothed and normalised 0–1 as in Fucci_Tools, with a strip showing the phase call at every frame. Click a plot to enlarge it. |
+| **Interpolated cycle** | Each track is resampled to 100 points (% of the track), then the tracks are averaged, giving a mean ± 95% CI per channel. Speed through the cycle is plotted below. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
+| **Phase lengths** | Calls each frame red, yellow, green or blue from thresholds on the smoothed red and green channels (as `fucci_call_plot.ijm`), then sums the time in each phase per track. Shows a summary table, a strip plot and a calls-per-frame raster. |
+| **Migration & MSD** | Time-ensemble MSD (Charsooghi et al. 2011, as the lab's `Ensemble_Diffusion_Analysis` macro and R script). The fit starts at lag 2 and is trimmed where the MSD first decreases. *D* = slope / 4 with an intercept; α comes from the log–log slope. Also shows pair counts, origin-zeroed tracks coloured by phase, and per-track speed and straightness. |
+| **Lineage trees** | One tree per founder against time, each cell coloured frame by frame by its phase call or by its channel mix. Also gives cycle lengths of complete cycles and sister–sister and mother–daughter correlations. |
+
+## Input
+The Fucci_Tools results table: one row per cell per frame.
+
+```
+ ,Image_ID,Track,Mother?,Frame,X,Y,Ch1_Mean,Ch2_Mean,Ch3_Mean,Ch4_Mean,...
+```
+
+- **File types:** comma- or tab-separated (`.csv`, or ImageJ's `.xls`/`.txt`). Extra columns, such as the cilia measurements, are ignored. You can load several files at once.
+- **Track names:** a founder `1` divides into `1a` and `1b`. The simulator carries on to `1aa`, `1ab`, and so on. A track's parent is its name minus the last letter.
+- **Channels:** the column for each colour is set as in the Fucci_Tools profile. The default, `12304`, is Ch1 cyan, Ch2 green, Ch3 red and Ch4 brightfield.
+- **Minimal input:** a Manual Tracking table (`Track, Slice, X, Y`) is enough for the MSD tab.
+- **Calibration:** set the time step and pixel size in the left panel. Simulator exports (`FucciSim_<reporter>_<interval>min`) set these, and the reporter, automatically.
+
+Two examples are included in [`examples/`](examples) and load from buttons on the page:
+- Arl13b-Fucci2a cells tracked with Fucci_Tools (20 min frames, 0.42 µm/px).
+- 72 h of Fucci2a cells from the simulator (20 founders, 380 tracks).
+
+## Links
+`?example=tracked` or `?example=sim` loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:
+https://richiemort79.github.io/mortlab-fucci-analysis/?example=sim&tab=phases
+
+## Running it locally
+It is a static page (`index.html`, `app.js`, `style.css`) with no build step and no dependencies. Serve the folder, for example
+with `python3 -m http.server`, and open http://localhost:8000. If you open `index.html` straight from disk, loading your own
+files still works, but some browsers block the example buttons.
+
+## Citing
+If you use this in published work, please cite the method papers below and link to this repository. Bugs and suggestions:
+[GitHub issues](https://github.com/richiemort79/mortlab-fucci-analysis/issues).
+
+## References
+- Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate mean square displacement. *Comput Phys Commun* 182: 1578–1583.
+- Ford MJ, Yeyati PL, Mali GR, *et al.*, Mill P, Mort RL (2018). A cell/cilia cycle biosensor for single-cell kinetics reveals persistence of cilia after G1/S transition is a general property in cells and mice. *Dev Cell* 47: 509–523. [doi:10.1016/j.devcel.2018.10.027](https://doi.org/10.1016/j.devcel.2018.10.027)
+- Riddell J, Noureen SR, Sedda L, *et al.*, Yates CA, Mort RL, Headon DJ (2023). Rapid mechanosensitive migration and dispersal of newly divided mesenchymal cells aid their recruitment into dermal condensates. *PLoS Biol* 21: e3002316. [doi:10.1371/journal.pbio.3002316](https://doi.org/10.1371/journal.pbio.3002316)

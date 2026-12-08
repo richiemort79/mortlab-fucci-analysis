@@ -1,0 +1,790 @@
+'use strict';
+/* Fucci track analysis: reads Fucci_Tools results tables (or simulator exports) and draws the Fucci_Tools plots,
+   phase calls, time-ensemble MSD and lineage trees. Everything runs in the browser. */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------------- constants ---------------- */
+// Fucci_Tools profile order: cyan, green, red, far-red, brightfield (pro_channel_order = 12304 for the example data)
+const ROLES = [
+  { k: 'cyan', name: 'Cyan', def: 1, plot: true },
+  { k: 'green', name: 'Green', def: 2, plot: true },
+  { k: 'red', name: 'Red', def: 3, plot: true },
+  { k: 'fred', name: 'Far-red', def: 0, plot: true },
+  { k: 'bright', name: 'Bright', def: 4, plot: false },
+];
+const PAL = {
+  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', yellow: '#ffdc32', blue: '#7d8cff',
+    accent: '#4f9cf0', fit: '#ff7a5c', grey: '#8a8a8a', bg: '#0d0d0d', fg: '#e8e8e8', grid: '#242424', axis: '#5a5a5a', sub: '#9a9a9a' },
+  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', yellow: '#d4a800', blue: '#4a5ad8',
+    accent: '#2166ac', fit: '#d6604d', grey: '#9a9a9a', bg: '#ffffff', fg: '#222222', grid: '#e6e6e6', axis: '#888888', sub: '#666666' },
+};
+const CALL_COL = { R: 'red', Y: 'yellow', G: 'green', B: 'blue' };
+// what each call means for each reporter, in cycle order
+const PHASES = {
+  sa: [['B', 'early G1'], ['R', 'G1'], ['Y', 'G1/S'], ['G', 'S/G2/M']],
+  ca: [['B', 'no signal'], ['R', 'G1'], ['G', 'S'], ['Y', 'G2/M']],
+};
+const PAGE = 48;
+
+/* ---------------- state ---------------- */
+let tracks = [];          // all loaded tracks
+let byKey = new Map();
+let chansPresent = new Set();
+let dupNotes = [];        // tracks with a frame recorded twice (the repeat is dropped)
+let S = {};               // settings
+let sel = [];             // selected tracks
+let page = 0;
+let activeView = 'traces';
+const dirty = new Set();
+const CSV = {};           // downloadable tables, by key
+
+const col = name => PAL[S.theme || 'dark'][name];
+
+/* ---------------- parsing ---------------- */
+function parseTable(text, fname) {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim() !== '');
+  if (lines.length < 2) throw new Error(`${fname}: no data rows`);
+  const delim = lines[0].includes('\t') ? '\t' : ',';
+  const split = l => l.split(delim).map(s => s.trim().replace(/^"(.*)"$/, '$1'));
+  const hdr = split(lines[0]);
+  const find = (...names) => {
+    for (const n of names) { const j = hdr.findIndex(h => h.toLowerCase() === n.toLowerCase()); if (j >= 0) return j; }
+    return -1;
+  };
+  const iT = find('Track', 'TRACK_ID', 'track_id'), iF = find('Frame', 'Slice', 'FRAME', 't');
+  const iX = find('X', 'POSITION_X'), iY = find('Y', 'POSITION_Y'), iI = find('Image_ID'), iM = find('Mother?');
+  if (iT < 0 || iF < 0 || iX < 0 || iY < 0) throw new Error(`${fname}: needs Track, Frame (or Slice), X and Y columns`);
+  const chCols = [];
+  hdr.forEach((h, j) => { const m = /^Ch(\d+)_Mean$/i.exec(h); if (m) chCols.push([+m[1], j]); });
+  const map = new Map();
+  for (let r = 1; r < lines.length; r++) {
+    const v = split(lines[r]);
+    if (v.length < hdr.length - 1) continue;
+    const image = iI >= 0 && v[iI] ? v[iI] : fname, name = v[iT];
+    const f = parseFloat(v[iF]), x = parseFloat(v[iX]), y = parseFloat(v[iY]);
+    if (!name || !Number.isFinite(f) || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const key = image + '\u0001' + name;
+    let tr = map.get(key);
+    if (!tr) { tr = { key, image, name, file: fname, mother: iM >= 0 ? parseInt(v[iM], 10) : NaN, rows: [] }; map.set(key, tr); }
+    const ch = {};
+    for (const [c, j] of chCols) ch[c] = parseFloat(v[j]);
+    tr.rows.push({ f, x, y, ch });
+  }
+  const out = [];
+  for (const tr of map.values()) {
+    tr.rows.sort((a, b) => a.f - b.f);
+    // drop repeated frames (keep the first)
+    const rows = tr.rows.filter((r, i, a) => i === 0 || r.f !== a[i - 1].f);
+    if (rows.length < tr.rows.length) dupNotes.push(`${tr.name} (frame ${tr.rows.find((r, i, a) => i && r.f === a[i - 1].f).f})`);
+    tr.frames = rows.map(r => r.f); tr.px = rows.map(r => r.x); tr.py = rows.map(r => r.y);
+    tr.ch = {};
+    for (const [c] of chCols) tr.ch[c] = rows.map(r => r.ch[c]);
+    tr.n = rows.length;
+    if (!Number.isFinite(tr.mother)) tr.mother = /[a-z]$/i.test(tr.name) ? 0 : 1;
+    delete tr.rows;
+    out.push(tr);
+  }
+  return { tracks: out, chans: chCols.map(c => c[0]) };
+}
+
+function nameOrder(a, b) {
+  if (a.image !== b.image) return a.image < b.image ? -1 : 1;
+  const na = parseInt(a.name, 10), nb = parseInt(b.name, 10);
+  if (na !== nb && Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+}
+
+function addTracks(list) {
+  for (const tr of list) {
+    if (byKey.has(tr.key)) {   // same image and track in another file: keep both
+      tr.image = tr.file + ': ' + tr.image; tr.key = tr.image + '\u0001' + tr.name;
+      if (byKey.has(tr.key)) continue;
+    }
+    byKey.set(tr.key, tr); tracks.push(tr);
+  }
+  tracks.sort(nameOrder);
+  // lineage links: the parent of "3ab" is "3a"
+  for (const tr of tracks) { tr.parent = null; tr.children = []; }
+  for (const tr of tracks) {
+    if (!/[a-z]$/i.test(tr.name)) continue;
+    const p = byKey.get(tr.image + '\u0001' + tr.name.slice(0, -1));
+    if (p) { tr.parent = p; p.children.push(tr); }
+  }
+}
+
+function clearData() { dupNotes = []; tracks = []; byKey = new Map(); chansPresent = new Set(); page = 0; }
+
+function autoSettings(files) {
+  // simulator exports carry reporter and interval in the Image_ID: FucciSim_<reporter>_<interval>min
+  const sim = tracks.map(t => /^FucciSim_([a-z0-9]+)_(\d+(?:\.\d+)?)min/i.exec(t.image)).find(Boolean);
+  if (sim) {
+    $('dt').value = sim[2]; $('cal').value = 1;
+    $('preset').value = ['ca', 'h1ca', 'qucci'].includes(sim[1].toLowerCase()) ? 'ca' : 'sa';
+  }
+  const anyComplete = tracks.some(t => t.parent && t.children.length);
+  $('complete').checked = anyComplete;
+  $('useD').checked = true; $('useM').checked = false;
+  const nChildren = tracks.filter(t => !t.mother).length;
+  if (!nChildren) $('useM').checked = true;   // no lineage information (e.g. a Manual Tracking table): use every track
+  for (const r of ROLES) {
+    const s = $('ch-' + r.k);
+    if (!chansPresent.has(+s.value)) s.value = r.def && chansPresent.has(r.def) ? r.def : 0;
+  }
+  void files;
+}
+
+async function loadFiles(fileList) {
+  const res = [];
+  for (const f of fileList) res.push([f.name, await f.text()]);
+  loadTexts(res, true);
+}
+
+function loadTexts(list, replace) {
+  const errs = [];
+  if (replace) clearData();
+  for (const [name, text] of list) {
+    try {
+      const { tracks: t, chans } = parseTable(text, name.replace(/\.(csv|xls|txt|tsv)$/i, ''));
+      chansPresent = new Set([...chansPresent, ...chans]);
+      addTracks(t);
+    } catch (e) { errs.push(e.message); }
+  }
+  buildChannelMap();
+  autoSettings(list);
+  update();
+  if (errs.length) $('dataSummary').innerHTML += `<div style="color:#ff7a5c">${errs.map(esc).join('<br>')}</div>`;
+}
+
+// XMLHttpRequest rather than fetch, so the examples also load when the page is opened from disk in browsers that allow it
+const getText = url => new Promise((ok, fail) => {
+  const x = new XMLHttpRequest();
+  x.open('GET', url);
+  x.onload = () => (x.status === 200 || (x.status === 0 && x.responseText) ? ok(x.responseText) : fail(new Error('HTTP ' + x.status)));
+  x.onerror = () => fail(new Error('blocked'));
+  x.send();
+});
+async function loadExample(which) {
+  const files = which === 'sim' ? ['FucciSim_sa_20min_Results.csv'] : ['Arl13bCerulean-Fucci2a_Example_Results.csv'];
+  try {
+    const list = [];
+    for (const f of files) list.push([f, await getText('examples/' + f)]);
+    loadTexts(list, true);
+    if (which !== 'sim') { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'sa'; update(); }   // from fucci_tools_profile.txt
+  } catch (e) {
+    $('dataSummary').textContent = 'Could not load the example (' + e.message + '). If you opened the page from disk, serve the folder instead, e.g. python3 -m http.server.';
+  }
+}
+
+/* ---------------- settings ---------------- */
+function buildChannelMap() {
+  const el = $('chmap');
+  const prev = {};
+  for (const r of ROLES) { const s = $('ch-' + r.k); if (s) prev[r.k] = [s.value, $('pl-' + r.k).checked]; }
+  const opts = [0, 1, 2, 3, 4, 5].map(c => `<option value="${c}">${c ? 'Ch' + c : '–'}</option>`).join('');
+  el.innerHTML = '<span></span><span class="h">colour</span><span class="h">column</span><span class="h">plot</span>' +
+    ROLES.map(r => `<span class="dot" style="background:${PAL.dark[r.k]}"></span><label for="ch-${r.k}">${r.name}</label>
+      <select id="ch-${r.k}">${opts}</select><input type="checkbox" id="pl-${r.k}" ${r.plot ? 'checked' : ''} aria-label="Plot ${r.name}">`).join('');
+  for (const r of ROLES) {
+    $('ch-' + r.k).value = prev[r.k] ? prev[r.k][0] : r.def;
+    if (prev[r.k]) $('pl-' + r.k).checked = prev[r.k][1];
+  }
+}
+
+function readSettings() {
+  const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
+  S = {
+    dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value,
+    useM: $('useM').checked, useD: $('useD').checked, complete: $('complete').checked, minLen: Math.max(2, num('minLen', 5)),
+    smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('norm').checked,
+    smoothC: Math.max(0, Math.round(num('smoothC', 10))), thrR: num('thrR', 0.2), thrG: num('thrG', 0.2),
+    theme: $('theme').value, ch: {}, plot: {},
+  };
+  for (const r of ROLES) { S.ch[r.k] = +$('ch-' + r.k).value; S.plot[r.k] = $('pl-' + r.k).checked; }
+}
+
+/* ---------------- processing ---------------- */
+// Fucci_Tools smooth(): three-point running mean applied in place, so each point sees the already-smoothed previous one
+function smooth(a) {
+  for (let j = 1; j < a.length - 1; j++) a[j] = (a[j - 1] + a[j] + a[j + 1]) / 3;
+  return a;
+}
+function normalise(a) {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of a) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const d = hi - lo;
+  for (let i = 0; i < a.length; i++) a[i] = d > 0 ? (a[i] - lo) / d : 0;
+  return a;
+}
+// ImageJ Array.resample: linear interpolation onto n evenly spaced points spanning the array
+function resample(a, n) {
+  const out = new Array(n), m = a.length;
+  if (m === 1) return out.fill(a[0]);
+  for (let i = 0; i < n; i++) {
+    const p = i * (m - 1) / (n - 1), j = Math.min(m - 2, Math.floor(p)), f = p - j;
+    out[i] = a[j] * (1 - f) + a[j + 1] * f;
+  }
+  return out;
+}
+
+function processTrack(tr) {
+  const dtH = S.dt / 60;
+  tr.tAbs = tr.frames.map(f => f * dtH);                    // h
+  tr.tRel = tr.frames.map(f => (f - tr.frames[0]) * dtH);   // h from the first frame
+  tr.dur = tr.n * dtH;                                      // frames × time step
+  tr.xu = tr.px.map(v => v * S.cal); tr.yu = tr.py.map(v => v * S.cal);
+  tr.prof = {};
+  for (const r of ROLES) {
+    const c = S.ch[r.k];
+    if (!c || !tr.ch[c]) continue;
+    const a = tr.ch[c].slice();
+    for (let p = 0; p < S.smoothP; p++) smooth(a);
+    if (S.norm) normalise(a);
+    tr.prof[r.k] = a;
+  }
+  // phase calls, as fucci_call_plot.ijm: smooth + renormalise red and green repeatedly, then threshold
+  tr.calls = null;
+  const cr = S.ch.red, cg = S.ch.green;
+  if (cr && cg && tr.ch[cr] && tr.ch[cg]) {
+    const R = tr.ch[cr].slice(), G = tr.ch[cg].slice();
+    if (!S.smoothC) { normalise(R); normalise(G); }
+    for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); normalise(R); normalise(G); }
+    tr.calls = R.map((r, i) => r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
+  }
+  // speed (µm/h) between consecutive frames, assigned to the later frame; the first frame copies the second
+  tr.speed = tr.xu.map((x, i) => i === 0 ? NaN :
+    Math.hypot(x - tr.xu[i - 1], tr.yu[i] - tr.yu[i - 1]) / ((tr.frames[i] - tr.frames[i - 1]) * dtH));
+  if (tr.n > 1) tr.speed[0] = tr.speed[1];
+}
+
+function selectTracks() {
+  sel = tracks.filter(t => (t.mother ? S.useM : S.useD) && t.n >= S.minLen && (!S.complete || (t.parent && t.children.length)));
+}
+
+function update() {
+  readSettings();
+  for (const t of tracks) processTrack(t);
+  selectTracks();
+  const imgs = new Set(tracks.map(t => t.image));
+  const nM = tracks.filter(t => t.mother).length, nComp = tracks.filter(t => t.parent && t.children.length).length;
+  const nRows = tracks.reduce((s, t) => s + t.n, 0);
+  $('dataSummary').innerHTML = tracks.length
+    ? `<b>${tracks.length}</b> tracks (${nM} mothers, ${tracks.length - nM} daughters, ${nComp} complete cycles) · ` +
+      `${nRows.toLocaleString()} rows · ${imgs.size} image${imgs.size > 1 ? 's' : ''} · channels ${[...chansPresent].sort().map(c => 'Ch' + c).join(', ') || 'none'}`
+    : 'No data loaded.';
+  if (dupNotes.length) $('dataSummary').innerHTML += `<div style="color:#ffb35c">Repeated frame dropped in ${dupNotes.slice(0, 6).map(esc).join(', ')}${dupNotes.length > 6 ? ` and ${dupNotes.length - 6} more` : ''}.</div>`;
+  $('selSummary').textContent = tracks.length ? `${sel.length} tracks selected for traces, phases and migration.` : '';
+  if (page * PAGE >= sel.length) page = 0;
+  for (const v of ['traces', 'interp', 'phases', 'motion', 'lineage']) dirty.add(v);
+  render();
+}
+
+function render() {
+  if (!dirty.has(activeView)) return;
+  dirty.delete(activeView);
+  const el = $('v-' + activeView);
+  if (!tracks.length) { el.innerHTML = `<div class="panel empty">Load a results table, or try one of the examples.</div>`; return; }
+  ({ traces: viewTraces, interp: viewInterp, phases: viewPhases, motion: viewMotion, lineage: viewLineage })[activeView](el);
+}
+
+/* ---------------- statistics ---------------- */
+const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+function sd(a) { if (a.length < 2) return NaN; const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); }
+function median(a) { const b = [...a].sort((x, y) => x - y), n = b.length; return n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2; }
+function linfit(x, y) {
+  const n = x.length, mx = mean(x), my = mean(y);
+  let sxx = 0, sxy = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxx += (x[i] - mx) ** 2; sxy += (x[i] - mx) * (y[i] - my); syy += (y[i] - my) ** 2; }
+  const slope = sxy / sxx, icpt = my - slope * mx;
+  return { slope, icpt, r2: syy > 0 ? (sxy * sxy) / (sxx * syy) : 1 };
+}
+function pearson(x, y) {
+  if (x.length < 3) return NaN;
+  const mx = mean(x), my = mean(y);
+  let a = 0, b = 0, c = 0;
+  for (let i = 0; i < x.length; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; }
+  return a / Math.sqrt(b * c);
+}
+const fx = (v, d = 2) => Number.isFinite(v) ? v.toFixed(d) : '–';
+const fsig = (v, s = 4) => !Number.isFinite(v) ? '–' : Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(s - 1) : (+v.toPrecision(s)).toString();
+
+/* ---------------- SVG plotting ---------------- */
+let plotId = 0;
+function niceTicks(lo, hi, n = 5) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw)), r = raw / mag;
+  const step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag, out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+function logTicks(lo, hi) {
+  const out = [];
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++)
+    for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v); }
+  return out;
+}
+const tickLabel = v => { const a = Math.abs(v); return a === 0 ? '0' : a >= 1e5 || a < 1e-3 ? v.toExponential(0) : String(+v.toPrecision(4)); };
+
+// o: { w, h, m:{l,r,t,b}, x:{min,max,log,label,ticks,tickFmt}, y:{...}, layers:[...], small, id }
+function svgPlot(o) {
+  const w = o.w || 420, h = o.h || 240, small = !!o.small;
+  const m = Object.assign(small ? { l: 26, r: 6, t: 6, b: 16 } : { l: 52, r: 12, t: 10, b: 40 }, o.m || {});
+  const X = o.x, Y = o.y, pw = w - m.l - m.r, ph = h - m.t - m.b;
+  const tf = (ax, v) => ax.log ? Math.log10(v) : v;
+  const sx = v => m.l + (tf(X, v) - tf(X, X.min)) / (tf(X, X.max) - tf(X, X.min)) * pw;
+  const sy = v => m.t + ph - (tf(Y, v) - tf(Y, Y.min)) / (tf(Y, Y.max) - tf(Y, Y.min)) * ph;
+  const id = o.id || 'p' + (++plotId), clip = id + 'c', fs = small ? 8 : 11;
+  const P = [];
+  P.push(`<svg class="plot" id="${id}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="${fs}">`);
+  P.push(`<rect width="${w}" height="${h}" fill="${col('bg')}"/>`);
+  P.push(`<defs><clipPath id="${clip}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath></defs>`);
+  const xt = X.ticks || (X.log ? logTicks(X.min, X.max) : niceTicks(X.min, X.max, small ? 4 : 6));
+  const yt = Y.ticks || (Y.log ? logTicks(Y.min, Y.max) : niceTicks(Y.min, Y.max, small ? 3 : 5));
+  const xf = X.tickFmt || tickLabel, yf = Y.tickFmt || tickLabel;
+  for (const v of xt) { const p = sx(v); if (p < m.l - 0.5 || p > m.l + pw + 0.5) continue;
+    P.push(`<line x1="${p}" x2="${p}" y1="${m.t}" y2="${m.t + ph}" stroke="${col('grid')}"/>`);
+    P.push(`<text x="${p}" y="${m.t + ph + (small ? 9 : 14)}" text-anchor="middle" fill="${col('sub')}">${esc(xf(v))}</text>`); }
+  for (const v of yt) { const p = sy(v); if (p < m.t - 0.5 || p > m.t + ph + 0.5) continue;
+    P.push(`<line x1="${m.l}" x2="${m.l + pw}" y1="${p}" y2="${p}" stroke="${col('grid')}"/>`);
+    P.push(`<text x="${m.l - 4}" y="${p + fs * 0.35}" text-anchor="end" fill="${col('sub')}">${esc(yf(v))}</text>`); }
+  P.push(`<g clip-path="url(#${clip})">`);
+  for (const L of o.layers || []) {
+    const c = L.c || col('fg');
+    if (L.band) {
+      const up = [], dn = [];
+      L.x.forEach((x, i) => { if (Number.isFinite(L.lo[i]) && Number.isFinite(L.hi[i])) { up.push(`${sx(x)},${sy(L.hi[i])}`); dn.push(`${sx(x)},${sy(L.lo[i])}`); } });
+      if (up.length) P.push(`<polygon points="${up.join(' ')} ${dn.reverse().join(' ')}" fill="${c}" fill-opacity="${L.op ?? 0.22}" stroke="none"/>`);
+    } else if (L.line) {
+      let d = '', pen = false;
+      L.x.forEach((x, i) => {
+        const y = L.y[i];
+        if (!Number.isFinite(y) || !Number.isFinite(x) || (Y.log && y <= 0) || (X.log && x <= 0)) { pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${sx(x).toFixed(2)},${sy(y).toFixed(2)}`; pen = true;
+      });
+      if (d) P.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${L.w ?? 1.5}" ${L.dash ? `stroke-dasharray="${L.dash}"` : ''} stroke-opacity="${L.op ?? 1}" stroke-linejoin="round"/>`);
+    } else if (L.pts) {
+      const r = L.r ?? 2;
+      L.x.forEach((x, i) => {
+        const y = L.y[i];
+        if (!Number.isFinite(y) || (Y.log && y <= 0) || (X.log && x <= 0)) return;
+        P.push(L.open ? `<circle cx="${sx(x).toFixed(2)}" cy="${sy(y).toFixed(2)}" r="${r}" fill="none" stroke="${L.cs ? L.cs[i] : c}" stroke-width="0.8"/>`
+          : `<circle cx="${sx(x).toFixed(2)}" cy="${sy(y).toFixed(2)}" r="${r}" fill="${L.cs ? L.cs[i] : c}" fill-opacity="${L.op ?? 1}"/>`);
+      });
+    } else if (L.rects) {
+      for (const [x0, x1, y0, y1, rc] of L.rects) {
+        const a = sx(x0), b = sx(x1), ya = sy(y0), yb = sy(y1), top = Math.min(ya, yb);
+        P.push(`<rect x="${a.toFixed(2)}" y="${top.toFixed(2)}" width="${Math.max(0.3, b - a).toFixed(2)}" height="${Math.max(0.3, Math.abs(ya - yb)).toFixed(2)}" fill="${rc}"/>`);
+      }
+    } else if (L.segs) {
+      for (const [x0, y0, x1, y1, sc] of L.segs)
+        P.push(`<line x1="${sx(x0).toFixed(2)}" y1="${sy(y0).toFixed(2)}" x2="${sx(x1).toFixed(2)}" y2="${sy(y1).toFixed(2)}" stroke="${sc || c}" stroke-width="${L.w ?? 1}" stroke-opacity="${L.op ?? 1}"/>`);
+    } else if (L.text) {
+      for (const [x, y, s, anchor, tc] of L.text)
+        P.push(`<text x="${sx(x).toFixed(2)}" y="${sy(y).toFixed(2)}" text-anchor="${anchor || 'start'}" fill="${tc || c}" font-size="${L.fs || fs}">${esc(s)}</text>`);
+    }
+  }
+  P.push('</g>');
+  P.push(`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="none" stroke="${col('axis')}"/>`);
+  if (X.label) P.push(`<text x="${m.l + pw / 2}" y="${h - (small ? 2 : 6)}" text-anchor="middle" fill="${col('fg')}">${esc(X.label)}</text>`);
+  if (Y.label) P.push(`<text transform="translate(${small ? 8 : 13},${m.t + ph / 2}) rotate(-90)" text-anchor="middle" fill="${col('fg')}">${esc(Y.label)}</text>`);
+  if (o.legend) {
+    let lx = m.l + 8;
+    for (const [c, s] of o.legend) {
+      P.push(`<rect x="${lx}" y="${m.t + 6}" width="10" height="3" fill="${c}"/><text x="${lx + 14}" y="${m.t + 10}" fill="${col('fg')}">${esc(s)}</text>`);
+      lx += 22 + s.length * fs * 0.55;
+    }
+  }
+  if (o.note) P.push(`<text x="${m.l + pw - 6}" y="${m.t + 14}" text-anchor="end" fill="${col('fg')}">${o.note.split('\n').map((s, i) => `<tspan x="${m.l + pw - 6}" dy="${i ? 1.25 : 0}em">${esc(s)}</tspan>`).join('')}</text>`);
+  P.push('</svg>');
+  return P.join('');
+}
+
+/* ---------------- downloads ---------------- */
+function download(name, data, type) {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function svgText(id) { return '<?xml version="1.0" encoding="UTF-8"?>\n' + document.getElementById(id).outerHTML.replace(' class="plot"', ''); }
+function savePNG(id, name) {
+  const el = document.getElementById(id), vb = el.viewBox.baseVal, k = 3;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = vb.width * k; c.height = vb.height * k;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(b => download(name, b));
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText(id));
+}
+function toCSV(header, rows) {
+  const q = v => { const s = typeof v === 'number' ? (Number.isFinite(v) ? String(+v.toPrecision(8)) : 'NaN') : String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return [header.map(q).join(','), ...rows.map(r => r.map(q).join(','))].join('\n') + '\n';
+}
+const figTools = (id, name) => `<button type="button" class="mini" data-svg="${id}" data-name="${name}">SVG</button><button type="button" class="mini" data-png="${id}" data-name="${name}">PNG</button>`;
+const csvTool = (key, label = 'CSV') => `<button type="button" class="mini" data-csv="${key}">${label}</button>`;
+function card(title, sub, tools, inner, cls = '') {
+  return `<div class="panel card ${cls}"><h3>${title}${sub ? ` <span class="sub">${sub}</span>` : ''}<span class="tools">${tools || ''}</span></h3>${inner}</div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.svg) download(b.dataset.name + '.svg', svgText(b.dataset.svg), 'image/svg+xml');
+  else if (b.dataset.png) savePNG(b.dataset.png, b.dataset.name + '.png');
+  else if (b.dataset.csv && CSV[b.dataset.csv]) download(CSV[b.dataset.csv].name, CSV[b.dataset.csv].text, 'text/csv');
+});
+
+const shortImg = s => s.length > 28 ? '…' + s.slice(-27) : s;
+const roleCols = () => ROLES.filter(r => S.plot[r.k] && S.ch[r.k]);
+function callKey() {
+  return `<span class="callkey">${PHASES[S.preset].map(([c, nm]) => `<span><i style="background:${col(CALL_COL[c])}"></i>${nm}</span>`).join('')}</span>`;
+}
+
+/* ---------------- view: intensity traces ---------------- */
+function tracePlot(tr, big) {
+  const layers = [], roles = roleCols();
+  const ymin = tr.calls ? -0.16 : 0;
+  for (const r of roles) {
+    const a = tr.prof[r.k];
+    if (!a) continue;
+    layers.push({ line: true, x: tr.tRel, y: a, c: col(r.k), w: big ? 1.6 : 1.2 });
+    layers.push({ pts: true, x: tr.tRel, y: a, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
+  }
+  if (tr.calls) {
+    const dtH = S.dt / 60;
+    layers.push({ rects: tr.calls.map((c, i) => [tr.tRel[i] - dtH / 2, tr.tRel[i] + dtH / 2, -0.14, -0.05, col(CALL_COL[c])]) });
+  }
+  let ymax = 1;
+  if (!S.norm) { ymax = -Infinity; for (const r of roles) for (const v of tr.prof[r.k] || []) ymax = Math.max(ymax, v); if (!Number.isFinite(ymax)) ymax = 1; }
+  const yLo = S.norm ? ymin : 0;
+  return svgPlot({
+    w: big ? 820 : 260, h: big ? 360 : 130, small: !big,
+    x: { min: 0, max: Math.max(tr.tRel[tr.n - 1], S.dt / 60), label: big ? 'Time (h)' : '' },
+    y: { min: S.norm ? yLo : 0, max: ymax * (S.norm ? 1.02 : 1.05), label: big ? (S.norm ? 'Normalised intensity' : 'Mean intensity') : '',
+      ticks: S.norm ? [0, 0.5, 1] : undefined },
+    layers, id: big ? 'bigPlot' : undefined,
+  });
+}
+
+function viewTraces(el) {
+  const nP = Math.ceil(sel.length / PAGE) || 1, list = sel.slice(page * PAGE, page * PAGE + PAGE);
+  const rows = [];
+  for (const t of sel) for (let i = 0; i < t.n; i++)
+    rows.push([t.image, t.name, t.mother, t.frames[i], t.tRel[i], ...ROLES.filter(r => S.ch[r.k]).map(r => t.prof[r.k] ? t.prof[r.k][i] : NaN), t.calls ? t.calls[i] : '']);
+  CSV.traces = { name: 'Fucci_processed_traces.csv',
+    text: toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'Time_h', ...ROLES.filter(r => S.ch[r.k]).map(r => r.name), 'Call'], rows) };
+  const pager = nP > 1 ? `<div class="pager"><button type="button" class="mini" id="pgPrev" ${page ? '' : 'disabled'}>‹ Prev</button>
+    Tracks ${page * PAGE + 1}–${Math.min(sel.length, (page + 1) * PAGE)} of ${sel.length}
+    <button type="button" class="mini" id="pgNext" ${page < nP - 1 ? '' : 'disabled'}>Next ›</button></div>` : '';
+  const key = roleCols().map(r => `<span><i style="background:${col(r.k)}"></i>${r.name} (Ch${S.ch[r.k]})</span>`).join('');
+  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${S.norm ? 'normalised' : 'raw'}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'} · click a plot to enlarge`,
+    csvTool('traces'),
+    `<div class="ctlrow"><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase call</span> ' + callKey() : ''}</div>
+     ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (mother)' : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
+       : '<div class="empty">No tracks match the selection. Tick Mothers or Daughters, or untick Complete cycles only.</div>'}${pager}`);
+  if ($('pgPrev')) { $('pgPrev').onclick = () => { page--; dirty.add('traces'); render(); }; $('pgNext').onclick = () => { page++; dirty.add('traces'); render(); }; }
+  el.querySelectorAll('.cell').forEach(c => c.addEventListener('click', () => {
+    const t = byKey.get(c.dataset.k);
+    $('bigBody').innerHTML = `<h3 style="margin:0 0 6px;font-size:0.95rem">Track ${esc(t.name)} <span class="sub" style="color:#9a9a9a;font-weight:400">${esc(t.image)} · frames ${t.frames[0]}–${t.frames[t.n - 1]}</span>
+      <span style="float:right">${figTools('bigPlot', 'Track_' + t.name)}</span></h3>${tracePlot(t, true)}`;
+    $('big').showModal();
+  }));
+}
+
+/* ---------------- view: interpolated cycle ---------------- */
+function meanCI(rowsArr) {
+  const n = rowsArr.length, L = rowsArr[0].length, m = [], lo = [], hi = [];
+  for (let i = 0; i < L; i++) {
+    const v = rowsArr.map(r => r[i]).filter(Number.isFinite);
+    const mu = mean(v), ci = v.length > 1 ? 1.96 * sd(v) / Math.sqrt(v.length) : 0;
+    m.push(mu); lo.push(mu - ci); hi.push(mu + ci);
+  }
+  return { m, lo, hi, n };
+}
+function viewInterp(el) {
+  const NP = 100, use = sel.filter(t => t.n >= 2), roles = roleCols(), xs = [...Array(NP).keys()];
+  if (!use.length) { el.innerHTML = '<div class="panel empty">No tracks selected.</div>'; return; }
+  const per = {}, layers = [], legend = [], meanRows = xs.map(i => [i]);
+  for (const r of roles) {
+    const arr = use.filter(t => t.prof[r.k]).map(t => resample(t.prof[r.k], NP));
+    if (!arr.length) continue;
+    per[r.k] = arr;
+    const s = meanCI(arr);
+    layers.push({ band: true, x: xs, lo: s.lo, hi: s.hi, c: col(r.k) }, { line: true, x: xs, y: s.m, c: col(r.k), w: 1.8 });
+    legend.push([col(r.k), r.name]);
+    xs.forEach(i => meanRows[i].push(s.m[i], s.hi[i] - s.m[i]));
+  }
+  const sp = use.map(t => resample(t.speed, NP)), ss = meanCI(sp);
+  xs.forEach(i => meanRows[i].push(ss.m[i], ss.hi[i] - ss.m[i]));
+  // Fucci_Tools "Normalised Interpolated Data" table, with speed added
+  const rows = [];
+  let k = 1;
+  use.forEach((t, j) => xs.forEach(i => rows.push([k++, t.image, t.name, i,
+    ...ROLES.map(r => per[r.k] && t.prof[r.k] ? resample(t.prof[r.k], NP)[i] : 0), sp[j][i]])));
+  CSV.interp = { name: 'Normalised_Interpolated_Data.csv', text: toCSV([' ', 'Image_ID', 'Track', 'Int_Time', 'Cyan', 'Green', 'Red', 'Far_Red', 'Bright', 'Speed_um_per_h'], rows) };
+  CSV.interpMean = { name: 'Interpolated_Mean_CI.csv',
+    text: toCSV(['Int_Time', ...Object.keys(per).flatMap(k2 => [ROLES.find(r => r.k === k2).name + '_mean', ROLES.find(r => r.k === k2).name + '_CI95']), 'Speed_mean', 'Speed_CI95'], meanRows) };
+  let ymax = 1.02;
+  if (!S.norm) { ymax = 0; for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite)); ymax *= 1.05; }
+  const sMax = Math.max(1e-9, ...ss.hi.filter(Number.isFinite)) * 1.08;
+  el.innerHTML =
+    card('Interpolated plot', `mean ± 95% CI of ${use.length} tracks, each resampled to 100 points`, csvTool('interp', 'Per-track CSV') + csvTool('interpMean', 'Mean CSV') + figTools('pInterp', 'Interpolated_Plot'),
+      svgPlot({ id: 'pInterp', w: 820, h: 340, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: ymax, label: S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
+    card('Speed through the cycle', 'frame-to-frame speed, mean ± 95% CI', figTools('pSpeed', 'Interpolated_Speed'),
+      svgPlot({ id: 'pSpeed', w: 820, h: 240, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: sMax, label: 'Speed (µm/h)' },
+        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] }));
+}
+
+/* ---------------- view: phase lengths ---------------- */
+function phaseStats() {
+  const dtH = S.dt / 60, use = sel.filter(t => t.calls);
+  return use.map(t => {
+    // a daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue frame
+    const s0 = t.calls.findIndex(c => c === 'R' || c === 'B');
+    const cnt = { B: 0, R: 0, Y: 0, G: 0 };
+    if (s0 >= 0) for (let i = s0; i < t.n; i++) cnt[t.calls[i]]++;
+    let on = -1;   // green onset = G1/S: the first yellow or green frame after the cycle starts
+    if (s0 >= 0) for (let i = s0 + 1; i < t.n; i++) if (t.calls[i] === 'Y' || t.calls[i] === 'G') { on = i; break; }
+    return { t, h: Object.fromEntries(Object.entries(cnt).map(([c, v]) => [c, v * dtH])), carry: s0 < 0 ? NaN : s0 * dtH,
+      onset: on < 0 ? NaN : (on - s0) * dtH, post: on < 0 ? NaN : (t.n - on) * dtH, total: t.dur };
+  });
+}
+function viewPhases(el) {
+  if (!S.ch.red || !S.ch.green) { el.innerHTML = '<div class="panel empty">Phase calls need red and green channels: set them under Channels.</div>'; return; }
+  const st = phaseStats();
+  if (!st.length) { el.innerHTML = '<div class="panel empty">No selected tracks have red and green data.</div>'; return; }
+  const ph = PHASES[S.preset];
+  const cats = [...ph.map(([c, nm]) => ({ nm: `${nm}`, c: col(CALL_COL[c]), v: st.map(s => s.h[c]) })),
+    { nm: 'G1 (to green onset)', c: col('red'), v: st.map(s => s.onset).filter(Number.isFinite) },
+    { nm: 'S/G2/M (from onset)', c: col('green'), v: st.map(s => s.post).filter(Number.isFinite) },
+    { nm: 'Track length', c: col('fg'), v: st.map(s => s.total) }];
+  const summary = `<table class="tbl"><thead><tr><th>Phase</th><th>mean (h)</th><th>SD</th><th>median</th><th>min</th><th>max</th><th>n</th></tr></thead><tbody>${cats.map(k =>
+    `<tr><td><span class="dot" style="background:${k.c};width:8px;height:8px"></span> ${esc(k.nm)}</td><td>${fx(mean(k.v))}</td><td>${fx(sd(k.v))}</td><td>${fx(median(k.v))}</td><td>${fx(Math.min(...k.v))}</td><td>${fx(Math.max(...k.v))}</td><td>${k.v.length}</td></tr>`).join('')}</tbody></table>`;
+  CSV.phaseSum = { name: 'Phase_length_summary.csv', text: toCSV(['Phase', 'Mean_h', 'SD_h', 'Median_h', 'Min_h', 'Max_h', 'n'],
+    cats.map(k => [k.nm, mean(k.v), sd(k.v), median(k.v), Math.min(...k.v), Math.max(...k.v), k.v.length])) };
+  CSV.phaseTracks = { name: 'Phase_lengths_per_track.csv', text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frames', ...ph.map(p => p[1] + '_h'), 'G1_to_onset_h', 'SG2M_from_onset_h', 'Leading_carryover_h', 'Track_h'],
+    st.map(s => [s.t.image, s.t.name, s.t.mother, s.t.parent && s.t.children.length ? 1 : 0, s.t.n, ...ph.map(([c]) => s.h[c]), s.onset, s.post, s.carry, s.total])) };
+  // strip plot: one column per category, points jittered, mean ± SD
+  const layers = [];
+  let ymax = 0;
+  cats.forEach((k, i) => {
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    layers.push({ pts: true, x: k.v.map(() => i + (rnd() - 0.5) * 0.5), y: k.v, c: k.c, r: 2.2, op: 0.55 });
+    const mu = mean(k.v), s = sd(k.v);
+    layers.push({ segs: [[i - 0.32, mu, i + 0.32, mu, col('fg')], [i, mu - s, i, mu + s, col('fg')]], w: 1.6 });
+    ymax = Math.max(ymax, ...k.v);
+  });
+  const strip = svgPlot({ id: 'pStrip', w: 820, h: 300, m: { b: 44 }, x: { min: -0.6, max: cats.length - 0.4, ticks: cats.map((_, i) => i), tickFmt: i => cats[i] ? cats[i].nm : '' },
+    y: { min: 0, max: ymax * 1.08 || 1, label: 'Duration (h)' }, layers });
+  // summary raster ("Summarise tracks plot"): one row per track, absolute time
+  const dtH = S.dt / 60, rects = [];
+  st.forEach((s, j) => s.t.calls.forEach((c, i) => rects.push([s.t.tAbs[i] - dtH / 2, s.t.tAbs[i] + dtH / 2, j + 0.1, j + 0.9, col(CALL_COL[c])])));
+  const tMax = Math.max(...st.map(s => s.t.tAbs[s.t.n - 1])) + dtH;
+  const raster = svgPlot({ id: 'pRaster', w: 820, h: Math.min(2400, Math.max(160, st.length * (st.length <= 40 ? 16 : 8) + 60)), x: { min: 0, max: tMax, label: 'Time (h)' },
+    y: { min: st.length, max: 0, label: 'Track', ticks: st.length <= 40 ? st.map((_, j) => j + 0.5) : niceTicks(0, st.length, 6), tickFmt: v => st.length <= 40 ? (st[Math.floor(v)] ? st[Math.floor(v)].t.name : '') : String(v) },
+    layers: [{ rects }] });
+  const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
+    `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
+  el.innerHTML =
+    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothC} passes`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Calls per frame', callKey(), figTools('pRaster', 'Phase_calls'), raster) +
+    card('Per track', S.complete ? 'complete cycles only' : 'durations are only cycle phases for tracks followed from division to division', csvTool('phaseTracks'), perTrack);
+}
+
+/* ---------------- view: migration & MSD ---------------- */
+function ensembleMSD(list) {
+  // time-ensemble MSD (Charsooghi et al. 2011): pool every pair of positions u frames apart within each track
+  const sum = [], cnt = [];
+  for (const t of list) {
+    for (let i = 0; i < t.n; i++) for (let j = i + 1; j < t.n; j++) {
+      const u = Math.round(t.frames[j] - t.frames[i]);
+      if (u < 1) continue;
+      const d2 = (t.xu[j] - t.xu[i]) ** 2 + (t.yu[j] - t.yu[i]) ** 2;
+      sum[u] = (sum[u] || 0) + d2; cnt[u] = (cnt[u] || 0) + 1;
+    }
+  }
+  const out = [];
+  for (let u = 1; u < sum.length; u++) if (cnt[u]) out.push({ u, tau: u * S.dt, msd: sum[u] / cnt[u], n: cnt[u] });
+  return out;
+}
+const M = { start: 2, auto: true, end: 20, minPairs: 1, colour: 'calls' };
+function viewMotion(el) {
+  const use = sel.filter(t => t.n >= 2);
+  if (!use.length) { el.innerHTML = '<div class="panel empty">No tracks selected.</div>'; return; }
+  const msd = ensembleMSD(use).filter(r => r.n >= M.minPairs);
+  // fit region: from the start lag to the last lag before the MSD first decreases (as the R script), or a fixed end
+  let fitRows = msd.filter(r => r.u >= M.start);
+  if (M.auto) { const k = fitRows.findIndex((r, i) => i > 0 && r.msd < fitRows[i - 1].msd); if (k > 0) fitRows = fitRows.slice(0, k); }
+  else fitRows = fitRows.filter(r => r.u <= M.end);
+  let fit = null, alpha = NaN, alphaFit = null;
+  if (fitRows.length >= 2) {
+    fit = linfit(fitRows.map(r => r.tau), fitRows.map(r => r.msd));
+    alphaFit = linfit(fitRows.map(r => Math.log(r.tau)), fitRows.map(r => Math.log(r.msd)));
+    alpha = alphaFit.slope;
+  }
+  const D = fit ? fit.slope / 4 : NaN;   // µm²/min
+  const inFit = new Set(fitRows.map(r => r.u));
+  CSV.msd = { name: 'Ensemble_MSD.csv', text: toCSV(['Lag_window', 'Time_min', 'MSD_um2', 'N_pairs', 'In_fit'], msd.map(r => [r.u, r.tau, r.msd, r.n, inFit.has(r.u) ? 1 : 0])) };
+  CSV.msdSum = { name: 'Diffusion_results_summary.csv', text: toCSV(['Tracks', 'Time_step_min', 'Pixel_um', 'Fit_from_lag', 'Fit_to_lag', 'Slope_um2_per_min', 'Intercept_um2', 'R2', 'D_um2_per_min', 'D_um2_per_h', 'D_um2_per_s', 'Alpha'],
+    [[use.length, S.dt, S.cal, fitRows.length ? fitRows[0].u : NaN, fitRows.length ? fitRows[fitRows.length - 1].u : NaN, fit ? fit.slope : NaN, fit ? fit.icpt : NaN, fit ? fit.r2 : NaN, D, D * 60, D / 60, alpha]]) };
+  // per-track motility
+  const per = use.map(t => {
+    let path = 0;
+    for (let i = 1; i < t.n; i++) path += Math.hypot(t.xu[i] - t.xu[i - 1], t.yu[i] - t.yu[i - 1]);
+    const net = Math.hypot(t.xu[t.n - 1] - t.xu[0], t.yu[t.n - 1] - t.yu[0]), T = (t.frames[t.n - 1] - t.frames[0]) * S.dt / 60;
+    return { t, path, net, T, speed: T > 0 ? path / T : NaN, straight: path > 0 ? net / path : NaN };
+  });
+  CSV.motility = { name: 'Track_motility.csv', text: toCSV(['Image_ID', 'Track', 'Frames', 'Duration_h', 'Path_um', 'Net_displacement_um', 'Mean_speed_um_per_h', 'Straightness'],
+    per.map(p => [p.t.image, p.t.name, p.t.n, p.T, p.path, p.net, p.speed, p.straight])) };
+
+  const taus = msd.map(r => r.tau), vals = msd.map(r => r.msd);
+  const fitLine = fit ? { line: true, x: [0, fitRows[fitRows.length - 1].tau * 1.15], y: [fit.icpt, fit.icpt + fit.slope * fitRows[fitRows.length - 1].tau * 1.15], c: col('fit'), dash: '6 4', w: 1.6 } : null;
+  const msdMax = Math.max(...vals) * 1.05;
+  const pLin = svgPlot({ id: 'pMSD', w: 420, h: 280, x: { min: 0, max: Math.max(...taus), label: 'Time lag τ (min)' }, y: { min: 0, max: msdMax, label: 'MSD (µm²)' },
+    layers: [{ line: true, x: taus, y: vals, c: col('grey'), w: 1 }, { pts: true, x: taus, y: vals, c: col('grey'), r: 1.6 },
+      { line: true, x: fitRows.map(r => r.tau), y: fitRows.map(r => r.msd), c: col('accent'), w: 2.2 }, ...(fitLine ? [fitLine] : [])],
+    note: fit ? `D = ${fsig(D)} µm²/min\nR² = ${fx(fit.r2, 3)}` : '' });
+  const pos = msd.filter(r => r.msd > 0);
+  const lx = pos.map(r => r.tau), ly = pos.map(r => r.msd);
+  const lmin = Math.min(...ly), lmax = Math.max(...ly);
+  const aLine = alphaFit ? { line: true, x: [lx[0], lx[lx.length - 1]], y: [Math.exp(alphaFit.icpt) * lx[0] ** alpha, Math.exp(alphaFit.icpt) * lx[lx.length - 1] ** alpha], c: col('fit'), dash: '6 4', w: 1.6 } : null;
+  const pLog = svgPlot({ id: 'pMSDlog', w: 420, h: 280, x: { min: lx[0], max: lx[lx.length - 1], log: true, label: 'Time lag τ (min)' }, y: { min: lmin / 1.2, max: lmax * 1.2, log: true, label: 'MSD (µm²)' },
+    layers: [{ pts: true, x: lx, y: ly, c: col('grey'), r: 1.6 }, { pts: true, x: fitRows.map(r => r.tau), y: fitRows.map(r => r.msd), c: col('accent'), r: 2.2 }, ...(aLine ? [aLine] : [])],
+    note: Number.isFinite(alpha) ? `α = ${fx(alpha, 3)}` : '' });
+  const pPairs = svgPlot({ id: 'pPairs', w: 420, h: 240, x: { min: 0, max: Math.max(...taus), label: 'Time lag τ (min)' }, y: { min: 0, max: Math.max(...msd.map(r => r.n)) * 1.05, label: 'Pairs' },
+    layers: [{ line: true, x: taus, y: msd.map(r => r.n), c: col('grey'), w: 1.2 },
+      ...(fitRows.length ? [{ segs: [[fitRows[fitRows.length - 1].tau, 0, fitRows[fitRows.length - 1].tau, 1e12, col('fit')]], w: 1 }] : [])] });
+  // xy-zeroed tracks
+  let R = 1;
+  for (const t of use) for (let i = 0; i < t.n; i++) R = Math.max(R, Math.abs(t.xu[i] - t.xu[0]), Math.abs(t.yu[i] - t.yu[0]));
+  R = niceTicks(0, R * 1.05, 4).find(v => v >= R * 1.02) || R * 1.1;
+  const segs = [], hue = i => `hsl(${(i * 137.508) % 360} 70% ${S.theme === 'light' ? 42 : 62}%)`;
+  use.forEach((t, k) => { for (let i = 1; i < t.n; i++)
+    segs.push([t.xu[i - 1] - t.xu[0], -(t.yu[i - 1] - t.yu[0]), t.xu[i] - t.xu[0], -(t.yu[i] - t.yu[0]), M.colour === 'calls' && t.calls ? col(CALL_COL[t.calls[i]]) : hue(k)]); });
+  const pZero = svgPlot({ id: 'pZero', w: 420, h: 420, m: { l: 52, r: 12, t: 10, b: 40 }, x: { min: -R, max: R, label: 'X (µm)' }, y: { min: -R, max: R, label: 'Y (µm)' },
+    layers: [{ segs, w: 1, op: 0.85 }] });
+  const sp = per.map(p => p.speed).filter(Number.isFinite), stv = per.map(p => p.straight).filter(Number.isFinite);
+  const res = [
+    ['D (MSD = 4Dτ + b)', `${fsig(D)} <small>µm²/min</small>`], ['', `${fsig(D * 60)} <small>µm²/h</small>`], ['', `${fsig(D / 60)} <small>µm²/s</small>`],
+    ['Slope', `${fsig(fit ? fit.slope : NaN)} <small>µm²/min</small>`], ['Intercept b', `${fsig(fit ? fit.icpt : NaN)} <small>µm²</small>`], ['R²', fx(fit ? fit.r2 : NaN, 4)],
+    ['Anomalous exponent α', fx(alpha, 3)], ['Fit region', fitRows.length ? `lags ${fitRows[0].u}–${fitRows[fitRows.length - 1].u} <small>(${fsig(fitRows[0].tau)}–${fsig(fitRows[fitRows.length - 1].tau)} min)</small>` : '–'],
+    ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Straightness', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
+  ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
+  const ctl = `<div class="ctlrow">
+    <label>Fit from lag <input type="number" id="mStart" min="1" step="1" value="${M.start}"></label>
+    <label><input type="checkbox" id="mAuto" ${M.auto ? 'checked' : ''}> to first decrease</label>
+    <label>or to lag <input type="number" id="mEnd" min="2" step="1" value="${M.end}" ${M.auto ? 'disabled' : ''}></label>
+    <label>Min. pairs per lag <input type="number" id="mPairs" min="1" step="1" value="${M.minPairs}"></label></div>`;
+  el.innerHTML =
+    card('Time-ensemble MSD', `${use.length} tracks · Δt ${S.dt} min · ${S.cal} µm/px`, csvTool('msd', 'MSD CSV') + csvTool('msdSum', 'Summary CSV'), ctl + `<div class="results">${res}</div>`) +
+    `<div class="grid2">` +
+    card('MSD', 'grey: all lags · blue: fit region · dashed: fit', figTools('pMSD', 'MSD'), pLin) +
+    card('log–log MSD', 'slope = α', figTools('pMSDlog', 'MSD_loglog'), pLog) +
+    card('Tracks, origin-zeroed', `<label style="font-weight:400"><select id="mCol" class="mini"><option value="calls">colour: phase call</option><option value="track">colour: track</option></select></label>`, figTools('pZero', 'Zeroed_tracks'), pZero) +
+    card('Pairs per lag', 'quality check; red line: end of fit', figTools('pPairs', 'MSD_pairs'), pPairs) +
+    `</div>` +
+    card('Per-track motility', '', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th>path (µm)</th><th>net (µm)</th><th>speed (µm/h)</th><th>straightness</th></tr></thead><tbody>${per.map(p =>
+      `<tr><td>${esc(p.t.name)}</td><td>${p.t.n}</td><td>${fx(p.T)}</td><td>${fx(p.path, 1)}</td><td>${fx(p.net, 1)}</td><td>${fx(p.speed, 1)}</td><td>${fx(p.straight, 3)}</td></tr>`).join('')}</tbody></table></div>`);
+  $('mCol').value = M.colour;
+  const re = () => { dirty.add('motion'); render(); };
+  $('mStart').onchange = e => { M.start = Math.max(1, Math.round(+e.target.value) || 1); re(); };
+  $('mAuto').onchange = e => { M.auto = e.target.checked; re(); };
+  $('mEnd').onchange = e => { M.end = Math.max(2, Math.round(+e.target.value) || 2); re(); };
+  $('mPairs').onchange = e => { M.minPairs = Math.max(1, Math.round(+e.target.value) || 1); re(); };
+  $('mCol').onchange = e => { M.colour = e.target.value; re(); };
+}
+
+/* ---------------- view: lineage trees ---------------- */
+const LIN = { colour: 'calls', labels: true };
+function viewLineage(el) {
+  const dtH = S.dt / 60;
+  const images = [...new Set(tracks.map(t => t.image))];
+  // cycle-length statistics for complete cycles
+  const comp = tracks.filter(t => t.parent && t.children.length);
+  const sis = [], md = [];
+  for (const t of comp) {
+    if (t.name.endsWith('a')) { const b = byKey.get(t.image + '\u0001' + t.name.slice(0, -1) + 'b'); if (b && b.parent && b.children.length) sis.push([t.dur, b.dur]); }
+    if (t.parent.parent && t.parent.children.length) md.push([t.parent.dur, t.dur]);
+  }
+  const cyc = comp.map(t => t.dur);
+  const res = [['Complete cycles', comp.length], ['Cycle length', comp.length ? `${fx(mean(cyc))} <small>± ${fx(sd(cyc))} h</small>` : '–'],
+    ['Sister–sister r', sis.length >= 3 ? `${fx(pearson(sis.map(s => s[0]), sis.map(s => s[1])), 2)} <small>(${sis.length} pairs)</small>` : '–'],
+    ['Mother–daughter r', md.length >= 3 ? `${fx(pearson(md.map(s => s[0]), md.map(s => s[1])), 2)} <small>(${md.length} pairs)</small>` : '–'],
+    ['Divisions', tracks.filter(t => t.children.length).length]]
+    .map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  CSV.cycles = { name: 'Cycle_lengths.csv', text: toCSV(['Image_ID', 'Track', 'Generation', 'Cycle_h', 'Sister', 'Sister_cycle_h', 'Mother_cycle_h'],
+    comp.map(t => { const s = byKey.get(t.image + '\u0001' + t.name.slice(0, -1) + (t.name.endsWith('a') ? 'b' : 'a'));
+      return [t.image, t.name, t.name.replace(/^\d+/, '').length, t.dur, s ? s.name : '', s && s.parent && s.children.length ? s.dur : NaN, t.parent.parent ? t.parent.dur : NaN]; })) };
+
+  const colourAt = (t, i) => {
+    if (LIN.colour === 'calls') return t.calls ? col(CALL_COL[t.calls[i]]) : col('grey');
+    const v = k => (t.prof[k] ? Math.max(0, Math.min(1, t.prof[k][i])) : 0) * 255;
+    return `rgb(${v('red') | 0},${v('green') | 0},${Math.max(v('cyan'), v('fred')) | 0})`;
+  };
+  let html = '';
+  for (const img of images) {
+    const roots = tracks.filter(t => t.image === img && !t.parent);
+    let row = 0;
+    const rects = [], segs = [], text = [], Y = new Map();
+    const place = t => {   // binary-tree layout: leaves in order, a mother centred between her daughters
+      const kids = [...t.children].sort((a, b) => a.name < b.name ? -1 : 1);
+      if (!kids.length) { Y.set(t, row++); return; }
+      kids.forEach(place);
+      Y.set(t, mean(kids.map(k => Y.get(k))));
+    };
+    for (const r of roots) { place(r); row += 0.8; }
+    const tMin = Math.min(...tracks.filter(t => t.image === img).map(t => t.tAbs[0])) - dtH;
+    const tMax = Math.max(...tracks.filter(t => t.image === img).map(t => t.tAbs[t.n - 1])) + dtH;
+    for (const t of tracks.filter(t => t.image === img)) {
+      const y = Y.get(t);
+      if (y === undefined) continue;
+      for (let i = 0; i < t.n; i++) rects.push([t.tAbs[i] - dtH / 2, t.tAbs[i] + dtH / 2, y - 0.3, y + 0.3, colourAt(t, i)]);
+      if (t.children.length) {
+        const xe = t.tAbs[t.n - 1] + dtH / 2, ys = t.children.map(k => Y.get(k));
+        segs.push([xe, Math.min(y, ...ys), xe, Math.max(y, ...ys), col('fg')]);
+        for (const k of t.children) if (k.tAbs[0] - dtH / 2 > xe) segs.push([xe, Y.get(k), k.tAbs[0] - dtH / 2, Y.get(k), col('fg')]);
+      }
+      if (LIN.labels && (!t.parent || !t.children.length)) text.push([t.tAbs[t.n - 1] + dtH, y + 0.25, t.name, 'start', col('sub')]);
+    }
+    const H = Math.max(120, row * 9 + 56);
+    const id = 'pLin' + images.indexOf(img);
+    html += card(`Lineages: ${esc(shortImg(img))}`, `${roots.length} founder${roots.length === 1 ? '' : 's'}`, figTools(id, 'Lineage_' + img.replace(/[^\w.-]+/g, '_')),
+      svgPlot({ id, w: 820, h: Math.min(H, 4000), m: { l: 20, r: LIN.labels ? 40 : 12 }, x: { min: tMin, max: tMax + (LIN.labels ? 3 * dtH : 0), label: 'Time (h)' },
+        y: { min: row, max: -0.8, ticks: [] }, layers: [{ segs, w: 1 }, { rects }, { text, fs: 8 }] }));
+  }
+  el.innerHTML = card('Lineage trees', `all ${tracks.length} tracks (selection not applied)`, csvTool('cycles', 'Cycle lengths CSV'),
+    `<div class="ctlrow"><label>Colour <select id="lCol"><option value="calls">phase call</option><option value="rgb">channels (R, G, B = red, green, cyan)</option></select></label>
+     <label><input type="checkbox" id="lLab" ${LIN.labels ? 'checked' : ''}> track names</label>${LIN.colour === 'calls' ? callKey() : ''}</div><div class="results">${res}</div>`) + html;
+  $('lCol').value = LIN.colour;
+  $('lCol').onchange = e => { LIN.colour = e.target.value; dirty.add('lineage'); render(); };
+  $('lLab').onchange = e => { LIN.labels = e.target.checked; dirty.add('lineage'); render(); };
+}
+
+/* ---------------- wiring ---------------- */
+buildChannelMap();
+$('controls').addEventListener('change', e => { if (e.target.id !== 'file') update(); });
+$('drop').addEventListener('click', () => $('file').click());
+$('drop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+$('file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
+for (const ev of ['dragenter', 'dragover']) $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); });
+$('drop').addEventListener('drop', e => { if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+$('exReal').addEventListener('click', () => loadExample('real'));
+$('exSim').addEventListener('click', () => loadExample('sim'));
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]');
+  if (!b) return;
+  activeView = b.dataset.v;
+  for (const x of $('tabs').querySelectorAll('button')) x.setAttribute('aria-selected', x === b ? 'true' : 'false');
+  for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === 'v-' + activeView);
+  render();
+});
+$('bigClose').addEventListener('click', () => $('big').close());
+$('big').addEventListener('click', e => { if (e.target === $('big')) $('big').close(); });
+update();
+// ?example=tracked|sim loads an example; ?tab=traces|interp|phases|motion|lineage opens a view
+const qs = new URLSearchParams(location.search);
+const qTab = qs.get('tab') && document.querySelector(`#tabs button[data-v="${qs.get('tab')}"]`);
+if (qTab) qTab.click();
+if (qs.get('example')) loadExample(qs.get('example') === 'sim' ? 'sim' : 'real');

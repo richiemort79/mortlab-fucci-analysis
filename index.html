@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fucci Analysis – The Mort Lab</title>
+<link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <p class="site-title"><a href="https://wp.lancs.ac.uk/mortlab/" rel="home">The Mort Lab</a></p>
+    <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Main menu toggle">
+      <svg class="icon-open" viewBox="0 0 20 20" aria-hidden="true"><rect y="3" width="20" height="2"/><rect y="9" width="20" height="2"/><rect y="15" width="20" height="2"/></svg>
+      <svg class="icon-close" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 2.1 10 8.6l6.5-6.5 1.4 1.4L11.4 10l6.5 6.5-1.4 1.4L10 11.4l-6.5 6.5-1.4-1.4L8.6 10 2.1 3.5z"/></svg>
+    </button>
+    <nav class="main-nav" id="main-nav" aria-label="Primary Site Navigation">
+      <ul>
+          <li><a href="http://wp.lancs.ac.uk/mortlab">Home</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/members/">Projects</a></li>
+          <li><a href="https://richiemort79.github.io/mortlab-gallery/">Gallery</a></li>
+          <li><a href="https://richiemort79.github.io/mortlab-publications/">Publications</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/resources/">Resources</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/mort-lab-code/">Code</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/r26fucci2a-applications/">Fucci</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/contact/">Contact</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/profiles/">Profiles</a></li>
+          <li><a href="https://wp.lancs.ac.uk/mortlab/outreach/">Outreach</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <h1>Fucci track analysis</h1>
+    <p class="intro">Plots and statistics for Fucci time-lapse tracks in the
+      <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> results-table format,
+      from manual tracking in ImageJ or exported from the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a>.
+      Files are read in your browser and never uploaded.</p>
+
+    <div class="app">
+      <aside class="panel" id="controls">
+        <fieldset>
+          <legend>Data</legend>
+          <div id="drop" tabindex="0" role="button">Drop results tables here<br>or click to choose (.csv, .xls, .txt)</div>
+          <input type="file" id="file" accept=".csv,.xls,.txt,.tsv" multiple hidden>
+          <div class="row2">
+            <button type="button" class="subbtn" id="exReal" title="Arl13b-Fucci2a cells tracked with Fucci_Tools (Ford et al. 2018)">Example: tracked</button>
+            <button type="button" class="subbtn" id="exSim" title="Fucci2a cells exported from the simulator: 20 founders, 72 h">Example: simulator</button>
+          </div>
+          <div id="dataSummary">No data loaded.</div>
+        </fieldset>
+        <fieldset>
+          <legend>Calibration</legend>
+          <div class="ctl"><label for="dt">Time step (min)</label><input type="number" id="dt" min="0.01" step="any" value="20"></div>
+          <div class="ctl"><label for="cal">Pixel size (µm/px)</label><input type="number" id="cal" min="0.0001" step="any" value="0.42"></div>
+          <div class="ctl"><label for="preset">Reporter</label>
+            <select id="preset"><option value="sa">Fucci2a / Fucci(SA)</option><option value="ca">Fucci(CA)</option></select></div>
+        </fieldset>
+        <fieldset>
+          <legend>Channels</legend>
+          <div class="chmap" id="chmap"></div>
+          <p class="hint">Which results column holds each colour, as in the Fucci_Tools profile (0 = none). Tick to plot.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Tracks</legend>
+          <div class="ctl check"><input type="checkbox" id="useM"><label for="useM">Mothers (founder tracks)</label></div>
+          <div class="ctl check"><input type="checkbox" id="useD" checked><label for="useD">Daughters</label></div>
+          <div class="ctl check"><input type="checkbox" id="complete"><label for="complete">Complete cycles only</label></div>
+          <div class="ctl"><label for="minLen">Min. track length (frames)</label><input type="number" id="minLen" min="2" step="1" value="5"></div>
+          <p class="hint" id="selSummary"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Processing</legend>
+          <div class="ctl"><label for="smoothP">Smoothing passes (plots)</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
+          <div class="ctl check"><input type="checkbox" id="norm" checked><label for="norm">Normalise each track 0–1</label></div>
+          <div class="ctl"><label for="smoothC">Smoothing passes (calls)</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
+          <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
+          <div class="ctl"><label for="thrG">Green threshold</label><input type="number" id="thrG" min="0" max="1" step="0.05" value="0.2"></div>
+          <div class="ctl"><label for="theme">Plot background</label><select id="theme"><option value="dark">Dark</option><option value="light">White</option></select></div>
+        </fieldset>
+      </aside>
+
+      <section>
+        <div class="tabs" role="tablist" id="tabs">
+          <button type="button" role="tab" data-v="traces" aria-selected="true">Intensity traces</button>
+          <button type="button" role="tab" data-v="interp">Interpolated cycle</button>
+          <button type="button" role="tab" data-v="phases">Phase lengths</button>
+          <button type="button" role="tab" data-v="motion">Migration &amp; MSD</button>
+          <button type="button" role="tab" data-v="lineage">Lineage trees</button>
+        </div>
+        <div id="views">
+          <div class="view on" id="v-traces"></div>
+          <div class="view" id="v-interp"></div>
+          <div class="view" id="v-phases"></div>
+          <div class="view" id="v-motion"></div>
+          <div class="view" id="v-lineage"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="below">
+      <details class="about">
+        <summary>About the analysis</summary>
+        <div class="about-grid">
+          <section>
+            <h4>Input</h4>
+            <p>The <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> results table: one row per
+            cell per frame with columns <code>Image_ID, Track, Mother?, Frame, X, Y, Ch1_Mean … Ch5_Mean</code>. Comma- or tab-separated files both work,
+            extra columns (such as the cilia measurements) are ignored, and several files can be loaded together (tracks are kept apart by
+            <code>Image_ID</code>, or by file name if that column is missing). A Manual Tracking table (<code>Track, Slice, X, Y</code>) is enough
+            for the migration analysis.</p>
+            <p>Track names follow the Fucci_Tools convention: a founder <code>1</code> (Mother? = 1) divides into daughters <code>1a</code> and
+            <code>1b</code>; the simulator continues the pattern (<code>1aa</code>, <code>1ab</code>, …). A track's parent is its name minus the last
+            letter. <i>Complete cycles</i> are tracks whose parent and children are both in the table, so they were followed from one division to the next.
+            Simulator files are named <code>FucciSim_&lt;reporter&gt;_&lt;interval&gt;min</code>, so the time step and reporter are set automatically
+            (1 µm per pixel).</p>
+          </section>
+          <section>
+            <h4>Intensity traces and the interpolated cycle</h4>
+            <p>As in Fucci_Tools, each channel is smoothed with a three-point running mean and scaled to 0–1 within the track:</p>
+            <div class="eq"><i>Î</i>(<i>t</i>) = (<i>I</i>(<i>t</i>) − min <i>I</i>) / (max <i>I</i> − min <i>I</i>)</div>
+            <p>For the interpolated plot every selected track is resampled to 100 points by linear interpolation, so time is a percentage of the
+            track, and the tracks are averaged point by point. The band is the 95% confidence interval of the mean, 1.96 × SD / √<i>n</i>
+            (the original macro left out the division by <i>n</i> inside the SD). Speed is the frame-to-frame displacement divided by the time step;
+            newly divided cells often move fastest
+            (<a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al., 2023</a>).</p>
+          </section>
+          <section>
+            <h4>Phase calls</h4>
+            <p>Following <code>fucci_call_plot.ijm</code>, red and green are smoothed and renormalised repeatedly (10 passes by default), then every
+            frame is called from two thresholds (0.2 by default):</p>
+            <div class="eq">red &gt; θ<sub>R</sub>, green &lt; θ<sub>G</sub> → <span style="color:#ff5a5a">red</span> &nbsp;·&nbsp;
+              both &gt; θ → <span style="color:#ffdc32">yellow</span> &nbsp;·&nbsp; green only → <span style="color:#4cdc4c">green</span> &nbsp;·&nbsp;
+              neither → <span style="color:#7d8cff">blue</span></div>
+            <p>With Fucci2a / Fucci(SA), red is G1, yellow the G1/S transition and green S/G2/M; blue frames are the dim early G1 after division.
+            With Fucci(CA), hCdt1 is degraded through S, so green alone is S and yellow is G2/M. The time in each call is summed per track
+            (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
+            red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
+          </section>
+          <section>
+            <h4>Mean squared displacement</h4>
+            <p>The time-ensemble average of Charsooghi et al. (2011), as in the lab's <code>Ensemble_Diffusion_Analysis</code> macro and R script.
+            For each lag of <i>u</i> frames every pair of positions <i>u</i> frames apart in the same track contributes:</p>
+            <div class="eq">MSD(<i>u</i>Δ<i>t</i>) = (1/<i>N<sub>u</sub></i>) Σ<sub><i>k</i>,<i>i</i></sub> |<b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i> + <i>u</i>Δ<i>t</i>) − <b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i>)|²</div>
+            <p>The curve is fitted from lag 2 up to the last lag before it first decreases (or a range you set), with a straight line
+            MSD = 4<i>D</i>τ + <i>b</i>, so <i>D</i> = slope / 4; <i>b</i> ≈ 4σ² absorbs localisation error. The anomalous exponent α is the slope
+            of log MSD against log τ over the same range (α = 1 for a random walk; the simulator's fractional Brownian motion has α = 2<i>H</i>).</p>
+          </section>
+          <section>
+            <h4>Lineage trees</h4>
+            <p>Each founder's descendants are drawn against time, one row per cell, coloured frame by frame with the phase call (or the
+            normalised channels mixed as red, green and blue). Vertical lines join a mother's last frame to her daughters.</p>
+          </section>
+        </div>
+        <p class="ref">References: Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate mean square
+          displacement. <i>Comput Phys Commun</i> 182: 1578–1583. ·
+          Ford MJ, Yeyati PL, Mali GR, <i>et al.</i>, Mill P, Mort RL (2018). A cell/cilia cycle biosensor for single-cell kinetics reveals persistence
+          of cilia after G1/S transition is a general property in cells and mice. <i>Dev Cell</i> 47: 509–523.
+          <a href="https://doi.org/10.1016/j.devcel.2018.10.027" target="_blank" rel="noopener">doi:10.1016/j.devcel.2018.10.027</a> ·
+          Riddell J, Noureen SR, Sedda L, <i>et al.</i>, Yates CA, Mort RL, Headon DJ (2023). Rapid mechanosensitive migration and dispersal of newly
+          divided mesenchymal cells aid their recruitment into dermal condensates. <i>PLoS Biol</i> 21: e3002316.
+          <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">doi:10.1371/journal.pbio.3002316</a></p>
+      </details>
+    </div>
+  </div>
+  <dialog id="big"><div id="bigBody"></div><div style="text-align:right"><button type="button" class="mini" id="bigClose">Close</button></div></dialog>
+</main>
+
+<footer>
+  <div class="wrap"><p>Copyright © 2026 <a href="https://wp.lancs.ac.uk/mortlab/">The Mort Lab</a></p></div>
+</footer>
+
+<script>
+(function () {
+  var toggle = document.getElementById("menu-toggle"), nav = document.getElementById("main-nav");
+  toggle.addEventListener("click", function () {
+    var open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    nav.classList.toggle("open", open);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && nav.classList.contains("open")) { toggle.click(); toggle.focus(); }
+  });
+})();
+</script>
+<script src="app.js"></script>
+</body>
+</html>
