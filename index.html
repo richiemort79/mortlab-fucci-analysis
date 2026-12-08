@@ -77,7 +77,7 @@
         <fieldset>
           <legend>Processing</legend>
           <div class="ctl"><label for="smoothP">Smoothing passes (plots)</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
-          <div class="ctl"><label for="smoothMode">Trace curves</label><select id="smoothMode"><option value="mean">Running mean</option><option value="fit">Fit to mean cycle</option></select></div>
+          <div class="ctl"><label for="smoothMode">Trace curves</label><select id="smoothMode"><option value="fit" selected>Fit to mean cycle</option><option value="mean">Running mean</option></select></div>
           <div class="ctl check"><input type="checkbox" id="norm" checked><label for="norm">Normalise each track 0–1</label></div>
           <div class="ctl"><label for="smoothC">Smoothing passes (calls)</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
           <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
@@ -138,7 +138,7 @@
           </section>
           <section>
             <h4>Fitting traces to the mean cycle</h4>
-            <p>For smoother individual plots, <i>Trace curves: Fit to mean cycle</i> fits each channel of each track with a template made from the
+            <p>By default (<i>Trace curves: Fit to mean cycle</i>) the page fits each channel of each track with a template made from the
             selected tracks. The tracks are first registered on two landmarks from their own phase calls, the green onset (start of the yellow)
             and the red fall (its end): each is warped piecewise linearly so its landmarks sit at the mean positions, then they are averaged.
             Averaging without this would blur the transitions and lengthen G1/S. Each track is fitted with the template warped back onto its own
