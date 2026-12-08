@@ -18,9 +18,9 @@ const ROLES = [
   { k: 'cilia', name: 'Cilia length', def: LEN, plot: true },   // the Fucci_Tools Length column (Arl13b cilia)
 ];
 const PAL = {
-  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', cilia: '#f2f2f2', yellow: '#ffdc32', blue: '#7d8cff',
+  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', cilia: '#3cd7ff', yellow: '#ffdc32', blue: '#7d8cff',
     accent: '#4f9cf0', fit: '#ff7a5c', grey: '#8a8a8a', bg: '#0d0d0d', fg: '#e8e8e8', grid: '#242424', axis: '#5a5a5a', sub: '#9a9a9a' },
-  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', cilia: '#444444', yellow: '#d4a800', blue: '#4a5ad8',
+  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', cilia: '#0096c0', yellow: '#d4a800', blue: '#4a5ad8',
     accent: '#2166ac', fit: '#d6604d', grey: '#9a9a9a', bg: '#ffffff', fg: '#222222', grid: '#e6e6e6', axis: '#888888', sub: '#666666' },
 };
 const CALL_COL = { R: 'red', Y: 'yellow', G: 'green', B: 'blue' };
@@ -263,16 +263,10 @@ function processTrack(tr) {
     const R = tr.ch[cr].slice(), G = tr.ch[cg].slice();
     if (!S.smoothC) { normalise(R); normalise(G); }
     for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); normalise(R); normalise(G); }
-    tr.calls = R.map((r, i) => r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
+    tr.calls = callFrames(R, G);
   }
-  // a daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue
-  // frame (s0), and G1/S is the first yellow or green frame after that (on)
-  tr.s0 = -1; tr.on = -1;
-  if (tr.calls) {
-    tr.s0 = tr.calls.findIndex(c => c === 'R' || c === 'B');
-    if (tr.s0 >= 0) for (let i = tr.s0 + 1; i < tr.n; i++) if (tr.calls[i] === 'Y' || tr.calls[i] === 'G') { tr.on = i; break; }
-  }
-  tr.onFrac = tr.on > 0 && tr.n > 1 ? tr.on / (tr.n - 1) : NaN;
+  tr.callsFitted = false;
+  setOnset(tr);
   // Complete cycle (followed from one division to the next). Where the table follows lineages past the daughters
   // (the simulator), that means the track has a recorded mother and daughters. In a Fucci_Tools table, daughters are
   // tracked to their own mitosis, but the mitosis click can be a frame early or late and cytokinesis may not be
@@ -293,42 +287,89 @@ function processTrack(tr) {
   if (tr.n > 1) tr.speed[0] = tr.speed[1];
 }
 
+// red > θR and green > θG → yellow; red only → red; green only → green; neither → blue (on 0–1 traces)
+const callFrames = (R, G) => R.map((r, i) => r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
+// A daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue
+// frame (s0), and G1/S is the first yellow or green frame after that (on)
+function setOnset(tr) {
+  tr.s0 = -1; tr.on = -1;
+  if (tr.calls) {
+    tr.s0 = tr.calls.findIndex(c => c === 'R' || c === 'B');
+    if (tr.s0 >= 0) for (let i = tr.s0 + 1; i < tr.n; i++) if (tr.calls[i] === 'Y' || tr.calls[i] === 'G') { tr.on = i; break; }
+  }
+  tr.onFrac = tr.on > 0 && tr.n > 1 ? tr.on / (tr.n - 1) : NaN;
+  // second landmark, the red fall: the first frame from G1/S on where red is below threshold (end of the yellow)
+  tr.off = -1;
+  if (tr.on > 0) for (let i = tr.on; i < tr.n; i++) if (tr.calls[i] === 'G' || tr.calls[i] === 'B') { tr.off = i; break; }
+  tr.offFrac = tr.off > tr.on && tr.n > 1 ? tr.off / (tr.n - 1) : NaN;
+}
+
 function selectTracks() {
   sel = tracks.filter(t => (t.mother ? S.useM : S.useD) && t.n >= S.minLen && (!S.complete || t.complete));
 }
 
-// "Fit to mean cycle" smoothing: each channel of each track is fitted with the mean interpolated curve of the selected
-// tracks, time-warped piecewise-linearly so the track's own G1/S (green onset) lines up with the mean onset, then
-// scaled and offset by least squares.
-let templates = {}, templateOn = NaN;
+// "Fit to mean cycle" smoothing. Tracks are registered on two landmarks from their own phase calls: G1/S (green onset,
+// the start of the yellow) and the red fall (its end). The template for each channel is the mean of the selected tracks
+// after warping them piecewise-linearly so their landmarks sit at the mean landmark positions (averaging unaligned
+// tracks would blur the transitions and lengthen the yellow). Each track is then fitted with the template warped back
+// onto its own landmarks, scaled and offset by least squares.
+let templates = {}, templateOn = NaN, templateOff = NaN;
+const FIT_MIN_R2 = 0.25;
+// piecewise-linear map through the knots (xs[i] → ys[i]), both increasing from 0 to 1
+function pwl(v, xs, ys) {
+  for (let i = 1; i < xs.length; i++) if (v <= xs[i] || i === xs.length - 1) {
+    const d = xs[i] - xs[i - 1];
+    return d > 0 ? ys[i - 1] + (v - xs[i - 1]) / d * (ys[i] - ys[i - 1]) : ys[i];
+  }
+  return v;
+}
+// knots for one track: its landmark fractions → the template's
+function knots(t) {
+  const a = t.onFrac, b = t.offFrac, A = templateOn, B = templateOff;
+  if (!(a > 0 && a < 1 && A > 0 && A < 1)) return [[0, 1], [0, 1]];
+  if (b > a && b < 1 && B > A && B < 1) return [[0, a, b, 1], [0, A, B, 1]];
+  return [[0, a, 1], [0, A, 1]];
+}
 function computeFits() {
-  templates = {}; templateOn = NaN;
-  for (const t of tracks) { t.fit = null; t.fitPts = null; }
+  templates = {}; templateOn = NaN; templateOff = NaN;
+  for (const t of tracks) { t.fit = null; t.fitPts = null; t.unfit = null; }
   if (S.smoothMode !== 'fit' || !sel.length) return;
   const NP = 100, use = sel.filter(t => t.n >= 2);
-  const ons = use.map(t => t.onFrac).filter(Number.isFinite);
+  const ons = use.map(t => t.onFrac).filter(Number.isFinite), offs = use.filter(t => Number.isFinite(t.onFrac)).map(t => t.offFrac).filter(Number.isFinite);
   templateOn = ons.length ? mean(ons) : NaN;
+  templateOff = offs.length ? mean(offs) : NaN;
+  const at = (T, p) => { const x = Math.max(0, Math.min(1, p)) * (T.length - 1), j = Math.min(T.length - 2, Math.floor(x)), f = x - j; return T[j] * (1 - f) + T[j + 1] * f; };
   for (const r of ROLES) {
-    const arr = use.filter(t => t.prof[r.k]).map(t => resample(t.prof[r.k], NP));
+    const arr = use.filter(t => t.prof[r.k]).map(t => {
+      const [xs, ys] = knots(t);   // sample the track at the inverse warp of each template position
+      return Array.from({ length: NP }, (_, i) => at(t.prof[r.k], pwl(i / (NP - 1), ys, xs)));
+    });
     if (arr.length) templates[r.k] = normalise(arr[0].map((_, i) => mean(arr.map(a => a[i]))));
   }
-  const at = (T, p) => { const x = Math.max(0, Math.min(1, p)) * (T.length - 1), j = Math.min(T.length - 2, Math.floor(x)), f = x - j; return T[j] * (1 - f) + T[j + 1] * f; };
   for (const t of tracks) {
     if (t.n < 3) continue;
-    const f = t.onFrac, F = templateOn, warp = Number.isFinite(f) && Number.isFinite(F) && f > 0 && f < 1;
-    const ps = t.frames.map((_, i) => { const u = i / (t.n - 1); return !warp ? u : u < f ? u / f * F : F + (u - f) / (1 - f) * (1 - F); });
+    const [xs, ys] = knots(t);
+    const ps = t.frames.map((_, i) => pwl(i / (t.n - 1), xs, ys));
     t.fit = {};
     for (const k in templates) {
       const y = t.prof[k];
       if (!y) continue;
       const x = ps.map(p => at(templates[k], p)), lf = linfit(x, y);
-      if (!(lf.slope > 0)) continue;   // an inverted fit means the template does not describe this track: show it unfitted
+      // the template must describe the track: an inverted or poor fit (R² < 0.25) is shown unfitted
+      if (!(lf.slope > 0) || !(lf.r2 >= FIT_MIN_R2)) { (t.unfit = t.unfit || []).push(k); continue; }
       let f = x.map(v => lf.icpt + lf.slope * v), pts = y;
       if (S.norm) {   // normalise after fitting: the fitted curve spans 0–1, and the points get the same rescaling
         const lo = Math.min(...f), d = Math.max(...f) - lo;
         if (d > 0) { f = f.map(v => (v - lo) / d); pts = y.map(v => (v - lo) / d); }
       }
       t.fit[k] = f; t.fitPts = t.fitPts || {}; t.fitPts[k] = pts;
+    }
+    // with fitted traces, the phase calls (and so G1/S and the phase lengths) come from the fitted red and green
+    // curves; the warp above used the onset from the smoothed-data calls
+    if (t.fit.red && t.fit.green) {
+      t.calls = callFrames(normalise(t.fit.red.slice()), normalise(t.fit.green.slice()));
+      t.callsFitted = true;
+      setOnset(t);
     }
   }
 }
@@ -560,7 +601,7 @@ function viewTraces(el) {
   const key = roleCols().map(r => `<span><i style="background:${col(r.k)}"></i>${r.name} (${chLabel(S.ch[r.k])})</span>`).join('');
   el.innerHTML = card('Individual plots', `${sel.length} tracks · ${S.norm ? 'normalised' : 'raw'}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'}${S.smoothMode === 'fit' ? ', fitted to the mean cycle' : ''} · click a plot to enlarge`,
     csvTool('traces'),
-    `<div class="ctlrow"><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase call</span> ' + callKey() : ''}</div>
+    `<div class="ctlrow"><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase call' + (S.smoothMode === 'fit' ? ' (from fitted curves)' : '') + '</span> ' + callKey() : ''}</div>
      ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (mother)' : ''}${t.complete ? ' ✓' : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
        : '<div class="empty">No tracks match the selection. Tick Mothers or Daughters, or untick Complete cycles only.</div>'}${pager}`);
   if ($('pgPrev')) { $('pgPrev').onclick = () => { page--; dirty.add('traces'); render(); }; $('pgNext').onclick = () => { page++; dirty.add('traces'); render(); }; }
@@ -684,7 +725,7 @@ function viewPhases(el) {
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothC} passes`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Calls per frame', callKey(), figTools('pRaster', 'Phase_calls'), raster) +
     card('Per track', S.complete ? 'complete cycles only (✓ on the traces)' : 'durations are only cycle phases for complete cycles: tick Complete cycles only', csvTool('phaseTracks'), perTrack);
 }
