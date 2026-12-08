@@ -944,13 +944,12 @@ function viewMotion(el) {
     segs.push([t.xu[i - 1] - t.xu[0], -(t.yu[i - 1] - t.yu[0]), t.xu[i] - t.xu[0], -(t.yu[i] - t.yu[0]), M.colour === 'calls' && t.calls ? col(CALL_COL[t.calls[i]]) : hue(k)]); });
   const pZero = svgPlot({ id: 'pZero', w: 420, h: 420, m: { l: 52, r: 12, t: 10, b: 40 }, x: { min: -R, max: R, label: 'X (µm)' }, y: { min: -R, max: R, label: 'Y (µm)' },
     layers: [{ segs, w: 1, op: 0.85 }] });
-  const msd1 = a => { a = a.filter(Number.isFinite); return a.length ? `${fx(mean(a), 1)} <small>± ${fx(sd(a), 1)} µm</small>` : '–'; };   // mean ± SD tile
   const sp = per.map(p => p.speed).filter(Number.isFinite), stv = per.map(p => p.straight).filter(Number.isFinite);
   const res = [
     ['D (MSD = 4Dτ + b)', `${fsig(D)} <small>µm²/min</small>`], ['', `${fsig(D * 60)} <small>µm²/h</small>`], ['', `${fsig(D / 60)} <small>µm²/s</small>`],
     ['Slope', `${fsig(fit ? fit.slope : NaN)} <small>µm²/min</small>`], ['Intercept b', `${fsig(fit ? fit.icpt : NaN)} <small>µm²</small>`], ['R²', fx(fit ? fit.r2 : NaN, 4)],
     ['Anomalous exponent α', fx(alpha, 3)], ['Fit region', fitRows.length ? `${fitRows[0].u}–${fitRows[fitRows.length - 1].u} frames <small>(${fsig(fitRows[0].tau)}–${fsig(fitRows[fitRows.length - 1].tau)} min)</small>` : '–'],
-    ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Accumulated distance', msd1(per.map(p => p.path))], ['Euclidean distance', msd1(per.map(p => p.net))], ['Persistence (Euc / Acc)', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
+    ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Persistence (Euc / Acc)', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
     ['Hurst exponent (ensemble)', `${fx(alpha / 2, 3)} <small>= α / 2</small>`],
     ['Hurst exponent (per track)', (() => { const h = per.map(p => p.H).filter(Number.isFinite); return h.length ? `${fx(mean(h), 2)} <small>± ${fx(sd(h), 2)} (${h.length} tracks)</small>` : '–'; })()],
   ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
