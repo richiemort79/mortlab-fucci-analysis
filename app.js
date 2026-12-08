@@ -722,10 +722,33 @@ function viewPhases(el) {
   const raster = svgPlot({ id: 'pRaster', w: 820, h: Math.min(2400, Math.max(160, st.length * (st.length <= 40 ? 16 : 8) + 60)), x: { min: 0, max: tMax, label: 'Time (h)' },
     y: { min: st.length, max: 0, label: 'Track', ticks: st.length <= 40 ? st.map((_, j) => j + 0.5) : niceTicks(0, st.length, 6), tickFmt: v => st.length <= 40 ? (st[Math.floor(v)] ? st[Math.floor(v)].t.name : '') : String(v) },
     layers: [{ rects }] });
+  // population summary, as the simulator's charts: tracked cells and the fraction in each call at every frame (all tracks,
+  // so it follows the culture rather than the selection)
+  const byT = new Map();
+  for (const t of tracks) if (t.calls) t.calls.forEach((c, i) => {
+    const k = t.tAbs[i];
+    let e = byT.get(k);
+    if (!e) byT.set(k, e = { t: k, n: 0, B: 0, R: 0, Y: 0, G: 0 });
+    e.n++; e[c]++;
+  });
+  const tl = [...byT.values()].sort((a, b) => a.t - b.t), tx = tl.map(e => e.t);
+  const fracLayers = ph.map(([c]) => ({ line: true, x: tx, y: tl.map(e => e[c] / e.n), c: col(CALL_COL[c]), w: 1.6 }));
+  const pFrac = svgPlot({ id: 'pFrac', w: 420, h: 240, x: { min: tx[0], max: tx[tx.length - 1], label: 'Time (h)' }, y: { min: 0, max: 1, label: 'Fraction of cells' },
+    layers: fracLayers, legend: ph.map(([c, nm]) => [col(CALL_COL[c]), nm]) });
+  const pPop = svgPlot({ id: 'pPop', w: 420, h: 240, x: { min: tx[0], max: tx[tx.length - 1], label: 'Time (h)' }, y: { min: 0, max: Math.max(...tl.map(e => e.n)) * 1.08, label: 'Tracked cells' },
+    layers: [{ line: true, x: tx, y: tl.map(e => e.n), c: col('accent'), w: 1.6 }] });
+  const tot = { n: 0, B: 0, R: 0, Y: 0, G: 0 };
+  for (const e of tl) for (const k in tot) tot[k] += e[k];
+  const visible = tot.n - tot.B;
+  const overall = `<div class="results">${ph.map(([c, nm]) => `<div><div class="k"><span class="dot" style="background:${col(CALL_COL[c])};width:8px;height:8px"></span> ${esc(nm)}</div><div class="v">${fx(100 * tot[c] / tot.n, 0)} <small>% of cell-frames</small></div></div>`).join('')}
+    <div><div class="k">Visible nuclei (scored by colour)</div><div class="v">${['R', 'Y', 'G'].map(c => `<span style="color:${col(CALL_COL[c])}">${fx(100 * tot[c] / (visible || 1), 0)}</span>`).join(' / ')} <small>% red / yellow / green</small></div></div></div>`;
+  CSV.fractions = { name: 'Phase_fractions_over_time.csv', text: toCSV(['Time_h', 'Cells', ...ph.map(p => p[1].replace(/ /g, '_') + '_fraction')], tl.map(e => [e.t, e.n, ...ph.map(([c]) => e[c] / e.n)])) };
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
     card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
+      `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), figTools('pRaster', 'Phase_calls'), raster) +
     card('Per track', S.complete ? 'complete cycles only (✓ on the traces)' : 'durations are only cycle phases for complete cycles: tick Complete cycles only', csvTool('phaseTracks'), perTrack);
 }
@@ -777,10 +800,21 @@ function viewMotion(el) {
     let path = 0;
     for (let i = 1; i < t.n; i++) path += Math.hypot(t.xu[i] - t.xu[i - 1], t.yu[i] - t.yu[i - 1]);
     const net = Math.hypot(t.xu[t.n - 1] - t.xu[0], t.yu[t.n - 1] - t.yu[0]), T = (t.frames[t.n - 1] - t.frames[0]) * S.dt / 60;
-    return { t, path, net, T, speed: T > 0 ? path / T : NaN, straight: path > 0 ? net / path : NaN };
+    // anomalous exponent from this track's own time-averaged MSD, fitted on log–log from the start lag to a quarter of
+    // the track (at least 3 lags); Hurst exponent H = α / 2 (H = 0.5 for a random walk, > 0.5 persistent)
+    let alpha = NaN, Dt = NaN;
+    const uMax = Math.floor((t.frames[t.n - 1] - t.frames[0]) / 4);
+    if (uMax - M.start + 1 >= 3) {
+      const ms = ensembleMSD([t]).filter(r => r.u >= M.start && r.u <= uMax && r.msd > 0);
+      if (ms.length >= 3) {
+        alpha = linfit(ms.map(r => Math.log(r.tau)), ms.map(r => Math.log(r.msd))).slope;
+        Dt = linfit(ms.map(r => r.tau), ms.map(r => r.msd)).slope / 4;
+      }
+    }
+    return { t, path, net, T, speed: T > 0 ? path / T : NaN, straight: path > 0 ? net / path : NaN, alpha, H: alpha / 2, D: Dt };
   });
-  CSV.motility = { name: 'Track_motility.csv', text: toCSV(['Image_ID', 'Track', 'Frames', 'Duration_h', 'Path_um', 'Net_displacement_um', 'Mean_speed_um_per_h', 'Straightness'],
-    per.map(p => [p.t.image, p.t.name, p.t.n, p.T, p.path, p.net, p.speed, p.straight])) };
+  CSV.motility = { name: 'Track_motility.csv', text: toCSV(['Image_ID', 'Track', 'Frames', 'Duration_h', 'Path_um', 'Net_displacement_um', 'Mean_speed_um_per_h', 'Straightness', 'D_um2_per_min', 'Alpha', 'Hurst'],
+    per.map(p => [p.t.image, p.t.name, p.t.n, p.T, p.path, p.net, p.speed, p.straight, p.D, p.alpha, p.H])) };
 
   const taus = msd.map(r => r.tau), vals = msd.map(r => r.msd);
   const fitLine = fit ? { line: true, x: [0, fitRows[fitRows.length - 1].tau * 1.15], y: [fit.icpt, fit.icpt + fit.slope * fitRows[fitRows.length - 1].tau * 1.15], c: col('fit'), dash: '6 4', w: 1.6 } : null;
@@ -814,6 +848,8 @@ function viewMotion(el) {
     ['Slope', `${fsig(fit ? fit.slope : NaN)} <small>µm²/min</small>`], ['Intercept b', `${fsig(fit ? fit.icpt : NaN)} <small>µm²</small>`], ['R²', fx(fit ? fit.r2 : NaN, 4)],
     ['Anomalous exponent α', fx(alpha, 3)], ['Fit region', fitRows.length ? `lags ${fitRows[0].u}–${fitRows[fitRows.length - 1].u} <small>(${fsig(fitRows[0].tau)}–${fsig(fitRows[fitRows.length - 1].tau)} min)</small>` : '–'],
     ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Straightness', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
+    ['Hurst exponent (ensemble)', `${fx(alpha / 2, 3)} <small>= α / 2</small>`],
+    ['Hurst exponent (per track)', (() => { const h = per.map(p => p.H).filter(Number.isFinite); return h.length ? `${fx(mean(h), 2)} <small>± ${fx(sd(h), 2)} (${h.length} tracks)</small>` : '–'; })()],
   ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
   const ctl = `<div class="ctlrow">
     <label>Fit from lag <input type="number" id="mStart" min="1" step="1" value="${M.start}"></label>
@@ -828,8 +864,8 @@ function viewMotion(el) {
     card('Tracks, origin-zeroed', `<label style="font-weight:400"><select id="mCol" class="mini"><option value="calls">colour: phase call</option><option value="track">colour: track</option></select></label>`, figTools('pZero', 'Zeroed_tracks'), pZero) +
     card('Pairs per lag', 'quality check; red line: end of fit', figTools('pPairs', 'MSD_pairs'), pPairs) +
     `</div>` +
-    card('Per-track motility', '', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th>path (µm)</th><th>net (µm)</th><th>speed (µm/h)</th><th>straightness</th></tr></thead><tbody>${per.map(p =>
-      `<tr><td>${esc(p.t.name)}</td><td>${p.t.n}</td><td>${fx(p.T)}</td><td>${fx(p.path, 1)}</td><td>${fx(p.net, 1)}</td><td>${fx(p.speed, 1)}</td><td>${fx(p.straight, 3)}</td></tr>`).join('')}</tbody></table></div>`);
+    card('Per-track motility', 'D, α and H from each track’s own time-averaged MSD, lags from the fit start to a quarter of the track', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th>path (µm)</th><th>net (µm)</th><th>speed (µm/h)</th><th>straightness</th><th>D (µm²/min)</th><th>α</th><th>H</th></tr></thead><tbody>${per.map(p =>
+      `<tr><td>${esc(p.t.name)}</td><td>${p.t.n}</td><td>${fx(p.T)}</td><td>${fx(p.path, 1)}</td><td>${fx(p.net, 1)}</td><td>${fx(p.speed, 1)}</td><td>${fx(p.straight, 3)}</td><td>${fsig(p.D, 3)}</td><td>${fx(p.alpha, 2)}</td><td>${fx(p.H, 2)}</td></tr>`).join('')}</tbody></table></div>`);
   $('mCol').value = M.colour;
   const re = () => { dirty.add('motion'); render(); };
   $('mStart').onchange = e => { M.start = Math.max(1, Math.round(+e.target.value) || 1); re(); };

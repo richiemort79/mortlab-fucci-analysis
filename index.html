@@ -159,6 +159,8 @@
             With Fucci(CA), hCdt1 is degraded through S, so green alone is S and yellow is G2/M. The time in each call is summed per track
             (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
+            <p>The phase fractions over time count, at each time point, how many tracked cells are in each call, as in the simulator's
+            phase plot. These use every selected track, including incomplete ones, so they show the population at each moment rather than whole cycles.</p>
           </section>
           <section>
             <h4>Mean squared displacement</h4>
@@ -169,7 +171,9 @@
             stopping at the first that is not (or you can set the range). The R port differs slightly: it does not compare lag 2 with lag 1 and
             stops only at a strict decrease. Lags are counted in frames, so a gap in a track is not treated as one step. The fit is a straight line
             MSD = 4<i>D</i>τ + <i>b</i>, so <i>D</i> = slope / 4; <i>b</i> ≈ 4σ² absorbs localisation error. The anomalous exponent α is the slope
-            of log MSD against log τ over the same range (α = 1 for a random walk; the simulator's fractional Brownian motion has α = 2<i>H</i>).</p>
+            of log MSD against log τ over the same range (α = 1 for a random walk; the simulator's fractional Brownian motion has α = 2<i>H</i>), so the Hurst exponent is <i>H</i> = α/2.
+            <i>H</i> = 0.5 is a random walk, above 0.5 persistent and below 0.5 anti-persistent. The per-track table repeats the fit on each track's own
+            time-averaged MSD, from the fit start up to a quarter of the track length (at least three lags), giving <i>D</i>, α and <i>H</i> per cell.</p>
           </section>
           <section>
             <h4>Lineage trees</h4>
