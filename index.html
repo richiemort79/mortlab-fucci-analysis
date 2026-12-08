@@ -46,10 +46,19 @@
           <legend>Data</legend>
           <div id="drop" tabindex="0" role="button">Drop results tables here<br>or click to choose (.csv, .xls, .txt)</div>
           <input type="file" id="file" accept=".csv,.xls,.txt,.tsv" multiple hidden>
-          <div class="row2">
-            <button type="button" class="subbtn" id="exReal" title="Arl13b-Fucci2a cells tracked with Fucci_Tools (Ford et al. 2018)">Example: tracked</button>
-            <button type="button" class="subbtn" id="exSim" title="Arl13b-Fucci2a cells exported from the simulator: 20 founders, 72 h">Example: simulator</button>
-          </div>
+          <label for="example" class="exlabel">Or load example data</label>
+            <select id="example">
+              <option value="">Choose…</option>
+              <optgroup label="Tracked with Fucci_Tools">
+                <option value="tracked" title="Arl13b-Fucci2a cells, 5 movies, 20 min frames (Ford et al. 2018)">Arl13b-Fucci2a</option>
+              </optgroup>
+              <optgroup label="Simulated (8 founders, 72 h)">
+                <option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option>
+                <option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option>
+                <option value="qucci" title="4 founders, 110 h: grown to confluence, so cells enter G0">Qucci (to confluence)</option>
+                <option value="arl">Arl13b-Fucci2a</option>
+              </optgroup>
+            </select>
           <div id="dataSummary">No data loaded.</div>
         </fieldset>
         <fieldset>

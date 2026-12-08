@@ -66,7 +66,7 @@ button { font: inherit; }
 fieldset { border: 1px solid #2a2a2a; border-radius: 4px; margin: 0 0 8px; padding: 2px 8px 6px; min-width: 0; }
 legend { color: #9a9a9a; font-size: 0.72rem; text-transform: uppercase; letter-spacing: .05em; padding: 0 4px; }
 .ctl { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin: 4px 0; align-items: center; }
-.ctl input[type=number], .ctl select {
+.ctl input[type=number], .ctl select, #example {
   font: inherit; background: #0d0d0d; color: #f0f0f0; border: 1px solid #333; border-radius: 4px; padding: 2px 6px;
 }
 .ctl input[type=number] { width: 76px; text-align: right; }
@@ -131,3 +131,6 @@ dialog#big::backdrop { background: rgba(0,0,0,.6); }
 .about .eq { margin: 6px 0; padding: 6px 10px; background: #0d0d0d; border-left: 3px solid #046bd2; border-radius: 3px; color: #f0f0f0;
   font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 0.95rem; overflow-x: auto; }
 .about p.ref { font-size: 0.78rem; border-top: 1px solid #2a2a2a; padding-top: 8px; }
+
+.exlabel { display: block; margin: 10px 0 4px; font-size: 0.9em; }
+#example { width: 100%; box-sizing: border-box; padding: 3px 4px; }

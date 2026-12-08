@@ -154,8 +154,13 @@ function autoSettings(files) {
 
 async function loadFiles(fileList) {
   const res = [];
-  for (const f of fileList) res.push([f.name, await f.text()]);
-  loadTexts(res, true);
+  try {
+    for (const f of fileList) res.push([f.name, await f.text()]);
+    $('example').value = '';
+    loadTexts(res, true);
+  } catch (e) {   // show the problem rather than failing silently
+    $('dataSummary').innerHTML = `<div style="color:#ff7a5c">Could not read ${esc([...fileList].map(f => f.name).join(', '))}: ${esc(e.message)}</div>`;
+  }
 }
 
 function loadTexts(list, replace) {
@@ -183,13 +188,16 @@ const getText = url => new Promise((ok, fail) => {
   x.onerror = () => fail(new Error('blocked'));
   x.send();
 });
+// Example data: 'tracked' (Fucci_Tools Arl13b-Fucci2a) or a simulator reporter key (examples/simulator/). Simulator files
+// set their reporter and frame interval from the Image_ID; the tracked set gets its Fucci_Tools profile here
 async function loadExample(which) {
-  const files = which === 'sim' ? ['FucciSim_arl_20min_Results.csv'] : ['Arl13bCerulean-Fucci2a_Example_Results.csv'];
+  if (which === 'sim') which = 'arl';   // older links
+  const tracked = !(which in SCHEME);
+  const path = tracked ? 'examples/Arl13bCerulean-Fucci2a_Example_Results.csv' : `examples/simulator/FucciSim_${which}_20min_Results.csv`;
+  $('example').value = tracked ? 'tracked' : which;
   try {
-    const list = [];
-    for (const f of files) list.push([f, await getText('examples/' + f)]);
-    loadTexts(list, true);
-    if (which !== 'sim') { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'arl'; update(); }   // from fucci_tools_profile.txt
+    loadTexts([[path.split('/').pop(), await getText(path)]], true);
+    if (tracked) { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'arl'; update(); }   // from fucci_tools_profile.txt
   } catch (e) {
     $('dataSummary').textContent = 'Could not load the example (' + e.message + '). If you opened the page from disk, serve the folder instead, e.g. python3 -m http.server.';
   }
@@ -1045,15 +1053,23 @@ function viewLineage(el) {
 
 /* ---------------- wiring ---------------- */
 buildChannelMap();
-$('controls').addEventListener('change', e => { if (e.target.id !== 'file') update(); });
+$('controls').addEventListener('change', e => { if (e.target.id !== 'file' && e.target.id !== 'example') update(); });
 $('drop').addEventListener('click', () => $('file').click());
 $('drop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
 $('file').addEventListener('change', e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; });
-for (const ev of ['dragenter', 'dragover']) $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); });
-for (const ev of ['dragleave', 'drop']) $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); });
-$('drop').addEventListener('drop', e => { if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
-$('exReal').addEventListener('click', () => loadExample('real'));
-$('exSim').addEventListener('click', () => loadExample('sim'));
+// files can be dropped anywhere on the page (otherwise the browser opens a file dropped outside the box); the box lights up
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+for (const ev of ['dragenter', 'dragover']) window.addEventListener(ev, e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('drop').classList.add('over');
+});
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });   // left the window
+window.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); $('drop').classList.remove('over');
+  if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+});
+$('example').addEventListener('change', e => { if (e.target.value) loadExample(e.target.value); });
 $('tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]');
   if (!b) return;
@@ -1065,8 +1081,8 @@ $('tabs').addEventListener('click', e => {
 $('bigClose').addEventListener('click', () => $('big').close());
 $('big').addEventListener('click', e => { if (e.target === $('big')) $('big').close(); });
 update();
-// ?example=tracked|sim loads an example; ?tab=traces|interp|phases|motion|lineage opens a view
+// ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl loads an example (sim = arl); ?tab=traces|interp|phases|motion|lineage opens a view
 const qs = new URLSearchParams(location.search);
 const qTab = qs.get('tab') && document.querySelector(`#tabs button[data-v="${qs.get('tab')}"]`);
 if (qTab) qTab.click();
-if (qs.get('example')) loadExample(qs.get('example') === 'sim' ? 'sim' : 'real');
+if (qs.get('example')) loadExample(qs.get('example'));

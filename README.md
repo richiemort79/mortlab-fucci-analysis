@@ -43,12 +43,11 @@ The Fucci_Tools results table: one row per cell per frame.
 - **Calibration:** set the time step and pixel size in the left panel. Simulator exports (`FucciSim_<reporter>_<interval>min`) set these, and the reporter, automatically.
 - **Reporters:** the same list as the simulator: Fucci(SA)/Fucci2a, H2B-Fucci(SA), Fucci(CA), H1.0-Fucci(CA), Qucci and Arl13b-Fucci2a. Qucci adds a G0 call from the p27K⁻ (cyan) channel, scaled across the whole dataset so only quiescent cells pass its threshold.
 
-Two examples are included in [`examples/`](examples) and load from buttons on the page:
-- Arl13b-Fucci2a cells tracked with Fucci_Tools (20 min frames, 0.42 µm/px).
-- 72 h of Arl13b-Fucci2a cells from the simulator (20 founders, 388 tracks), with cilia lengths.
+Example data are included in [`examples/`](examples) and load from the **Example data** menu on the page, which also sets the reporter:
+- Arl13b-Fucci2a cells tracked with Fucci_Tools (5 movies, 20 min frames, 0.42 µm/px).
+- A small simulator export for each reporter, in [`examples/simulator/`](examples/simulator).
 
-Small test sets from each simulator reporter are in [`examples/simulator/`](examples/simulator). Drop one on the page to load it.
-Each was exported at 20 min frames with 5% noise and the reporter is set from its file name:
+The simulated sets were exported at 20 min frames with 5% noise; the reporter is set from the file name:
 
 | File | Reporter | Run |
 |---|---|---|
@@ -60,8 +59,8 @@ Each was exported at 20 min frames with 5% noise and the reporter is set from it
 | `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 8 founders, 162 tracks, with cilia lengths |
 
 ## Links
-`?example=tracked` or `?example=sim` loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:
-https://richiemort79.github.io/mortlab-fucci-analysis/?example=sim&tab=phases
+`?example=tracked`, or a reporter (`sa`, `h2bsa`, `ca`, `h1ca`, `qucci`, `arl`) for the simulated sets, loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:
+https://richiemort79.github.io/mortlab-fucci-analysis/?example=qucci&tab=phases
 
 ## Running it locally
 It is a static page (`index.html`, `app.js`, `style.css`) with no build step and no dependencies. Serve the folder, for example
