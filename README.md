@@ -41,6 +41,7 @@ The Fucci_Tools results table: one row per cell per frame.
 - **Complete cycles:** tracks followed from one division to the next. Where lineages are recorded past the daughters (as in the simulator), that means a track with both a mother and daughters. In a Fucci_Tools table, a daughter counts if Geminin is at its late-cycle peak in its last four frames, because the mitosis click can be a frame early or late.
 - **Minimal input:** a Manual Tracking table (`Track, Slice, X, Y`) is enough for the MSD tab.
 - **Calibration:** set the time step and pixel size in the left panel. Simulator exports (`FucciSim_<reporter>_<interval>min`) set these, and the reporter, automatically.
+- **Reporters:** the same list as the simulator: Fucci(SA)/Fucci2a, H2B-Fucci(SA), Fucci(CA), H1.0-Fucci(CA), Qucci and Arl13b-Fucci2a. Qucci adds a G0 call from the p27K⁻ (cyan) channel, scaled across the whole dataset so only quiescent cells pass its threshold.
 
 Two examples are included in [`examples/`](examples) and load from buttons on the page:
 - Arl13b-Fucci2a cells tracked with Fucci_Tools (20 min frames, 0.42 µm/px).

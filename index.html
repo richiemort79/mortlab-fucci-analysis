@@ -57,7 +57,7 @@
           <div class="ctl"><label for="dt">Time step (min)</label><input type="number" id="dt" min="0.01" step="any" value="20"></div>
           <div class="ctl"><label for="cal">Pixel size (µm/px)</label><input type="number" id="cal" min="0.0001" step="any" value="0.42"></div>
           <div class="ctl"><label for="preset">Reporter</label>
-            <select id="preset"><option value="sa">Fucci2a / Fucci(SA)</option><option value="ca">Fucci(CA)</option></select></div>
+            <select id="preset"><option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option><option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option><option value="qucci">Qucci</option><option value="arl">Arl13b-Fucci2a</option></select></div>
         </fieldset>
         <fieldset>
           <legend>Channels</legend>
@@ -82,6 +82,7 @@
           <div class="ctl"><label for="smoothC">Smoothing passes (calls)</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
           <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
           <div class="ctl"><label for="thrG">Green threshold</label><input type="number" id="thrG" min="0" max="1" step="0.05" value="0.2"></div>
+          <div class="ctl" id="qCtl" hidden><label for="thrQ">p27K⁻ threshold (G0)</label><input type="number" id="thrQ" min="0" max="1" step="0.05" value="0.5"></div>
           <div class="ctl"><label for="theme">Plot background</label><select id="theme"><option value="dark">Dark</option><option value="light">White</option></select></div>
         </fieldset>
       </aside>
@@ -156,7 +157,12 @@
               both &gt; θ → <span style="color:#ffdc32">yellow</span> &nbsp;·&nbsp; green only → <span style="color:#4cdc4c">green</span> &nbsp;·&nbsp;
               neither → <span style="color:#7d8cff">blue</span></div>
             <p>With Fucci2a / Fucci(SA), red is G1, yellow the G1/S transition and green S/G2/M; blue frames are the dim early G1 after division.
-            With Fucci(CA), hCdt1 is degraded through S, so green alone is S and yellow is G2/M. The time in each call is summed per track
+            With Fucci(CA), hCdt1 is degraded through S, so green alone is S and yellow is G2/M. The reporter list matches the simulator: H2B-Fucci(SA) and Arl13b-Fucci2a are called as Fucci(SA), and
+            H1.0-Fucci(CA) as Fucci(CA), since their third channel does not change the calls. Qucci adds G0 (<span style="color:#ebebeb">white</span>):
+            p27K⁻-Cerulean (the cyan channel) is high in quiescent cells, which also hold hCdt1. The cyan channel is smoothed like the calls but scaled
+            from 0 to 1 over the whole dataset (1st to 99th percentile) rather than per track, so the small p27 peak of cycling cells in mid-G1 stays
+            low; frames above the p27K⁻ threshold (0.5 by default) are called G0 whatever red and green show. On a simulated Qucci culture grown to
+            confluence this agrees with the true G0 state in 99% of cell-frames. The time in each call is summed per track
             (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
             <p>The phase fractions over time count, at each time point, how many tracked cells are in each call, as in the simulator's

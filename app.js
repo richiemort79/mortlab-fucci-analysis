@@ -18,17 +18,21 @@ const ROLES = [
   { k: 'cilia', name: 'Cilia length', def: LEN, plot: true },   // the Fucci_Tools Length column (Arl13b cilia)
 ];
 const PAL = {
-  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', cilia: '#3cd7ff', yellow: '#ffdc32', blue: '#7d8cff',
+  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', cilia: '#3cd7ff', yellow: '#ffdc32', blue: '#7d8cff', white: '#ebebeb',
     accent: '#4f9cf0', fit: '#ff7a5c', grey: '#8a8a8a', bg: '#0d0d0d', fg: '#e8e8e8', grid: '#242424', axis: '#5a5a5a', sub: '#9a9a9a' },
-  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', cilia: '#0096c0', yellow: '#d4a800', blue: '#4a5ad8',
+  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', cilia: '#0096c0', yellow: '#d4a800', blue: '#4a5ad8', white: '#a8a8a8',
     accent: '#2166ac', fit: '#d6604d', grey: '#9a9a9a', bg: '#ffffff', fg: '#222222', grid: '#e6e6e6', axis: '#888888', sub: '#666666' },
 };
-const CALL_COL = { R: 'red', Y: 'yellow', G: 'green', B: 'blue' };
+const CALL_COL = { R: 'red', Y: 'yellow', G: 'green', B: 'blue', W: 'white' };
 // what each call means for each reporter, in cycle order
 const PHASES = {
   sa: [['B', 'early G1'], ['R', 'G1'], ['Y', 'G1/S'], ['G', 'S/G2/M']],
   ca: [['B', 'no signal'], ['R', 'G1'], ['G', 'S'], ['Y', 'G2/M']],
+  qucci: [['B', 'no signal'], ['R', 'G1'], ['G', 'S'], ['Y', 'G2/M'], ['W', 'G0']],
 };
+// the simulator's reporters, and the call scheme each uses: the nuclear markers (H2B, H1.0) and Arl13b do not change
+// the calls; Qucci adds G0 (white: hCdt1 with p27K⁻ high) from the p27K⁻-Cerulean channel
+const SCHEME = { sa: 'sa', h2bsa: 'sa', arl: 'sa', ca: 'ca', h1ca: 'ca', qucci: 'qucci' };
 const PAGE = 48;
 
 /* ---------------- state ---------------- */
@@ -131,7 +135,8 @@ function autoSettings(files) {
   const sim = tracks.map(t => /^FucciSim_([a-z0-9]+)_(\d+(?:\.\d+)?)min/i.exec(t.image)).find(Boolean);
   if (sim) {
     $('dt').value = sim[2]; $('cal').value = 1;
-    $('preset').value = ['ca', 'h1ca', 'qucci'].includes(sim[1].toLowerCase()) ? 'ca' : 'sa';
+    const r = sim[1].toLowerCase();
+    $('preset').value = r in SCHEME ? r : 'sa';
   }
   $('complete').checked = false;   // switched on after processing if any complete cycles are found
   $('useD').checked = true; $('useM').checked = false;
@@ -184,7 +189,7 @@ async function loadExample(which) {
     const list = [];
     for (const f of files) list.push([f, await getText('examples/' + f)]);
     loadTexts(list, true);
-    if (which !== 'sim') { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'sa'; update(); }   // from fucci_tools_profile.txt
+    if (which !== 'sim') { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'arl'; update(); }   // from fucci_tools_profile.txt
   } catch (e) {
     $('dataSummary').textContent = 'Could not load the example (' + e.message + '). If you opened the page from disk, serve the folder instead, e.g. python3 -m http.server.';
   }
@@ -208,7 +213,7 @@ function buildChannelMap() {
 function readSettings() {
   const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
   S = {
-    dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value,
+    dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value, scheme: SCHEME[$('preset').value] || 'sa', thrQ: num('thrQ', 0.5),
     useM: $('useM').checked, useD: $('useD').checked, complete: $('complete').checked, minLen: Math.max(2, num('minLen', 5)),
     smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('norm').checked, smoothMode: $('smoothMode').value,
     smoothC: Math.max(0, Math.round(num('smoothC', 10))), thrR: num('thrR', 0.2), thrG: num('thrG', 0.2),
@@ -263,7 +268,8 @@ function processTrack(tr) {
     const R = tr.ch[cr].slice(), G = tr.ch[cg].slice();
     if (!S.smoothC) { normalise(R); normalise(G); }
     for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); normalise(R); normalise(G); }
-    tr.calls = callFrames(R, G);
+    tr.q = qucciQ(tr);
+    tr.calls = callFrames(R, G, tr.q);
   }
   tr.callsFitted = false;
   setOnset(tr);
@@ -288,13 +294,33 @@ function processTrack(tr) {
 }
 
 // red > θR and green > θG → yellow; red only → red; green only → green; neither → blue (on 0–1 traces)
-const callFrames = (R, G) => R.map((r, i) => r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
+// with Qucci, p27K⁻ above its threshold (on the dataset-wide 0–1 scale, see qucciQ) calls G0 whatever red and green show
+const callFrames = (R, G, Q) => R.map((r, i) => Q && Q[i] > S.thrQ ? 'W' : r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
+// Qucci G0 signal: p27K⁻ (the cyan channel) smoothed like the calls but scaled over the whole dataset (1st to 99th
+// percentile) rather than per track, so a cycling cell's small mid-G1 p27 peak stays low and only G0 cells are high
+let qRange = null;
+function qucciRange() {
+  qRange = null;
+  const c = S.ch.cyan;
+  if (S.scheme !== 'qucci' || !c) return;
+  const v = tracks.flatMap(t => t.ch[c] || []).filter(Number.isFinite).sort((a, b) => a - b);
+  if (v.length < 2) return;
+  const lo = v[Math.floor(0.01 * (v.length - 1))], hi = v[Math.floor(0.99 * (v.length - 1))];
+  if (hi > lo) qRange = [lo, hi];
+}
+function qucciQ(tr) {
+  const c = S.ch.cyan;
+  if (!qRange || !tr.ch[c]) return null;
+  const q = tr.ch[c].slice();
+  for (let p = 0; p < S.smoothC; p++) smooth(q);
+  return q.map(v => (v - qRange[0]) / (qRange[1] - qRange[0]));
+}
 // A daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue
 // frame (s0), and G1/S is the first yellow or green frame after that (on)
 function setOnset(tr) {
   tr.s0 = -1; tr.on = -1;
   if (tr.calls) {
-    tr.s0 = tr.calls.findIndex(c => c === 'R' || c === 'B');
+    tr.s0 = tr.calls.findIndex(c => c === 'R' || c === 'B' || c === 'W');
     if (tr.s0 >= 0) for (let i = tr.s0 + 1; i < tr.n; i++) if (tr.calls[i] === 'Y' || tr.calls[i] === 'G') { tr.on = i; break; }
   }
   tr.onFrac = tr.on > 0 && tr.n > 1 ? tr.on / (tr.n - 1) : NaN;
@@ -367,7 +393,7 @@ function computeFits() {
     // with fitted traces, the phase calls (and so G1/S and the phase lengths) come from the fitted red and green
     // curves; the warp above used the onset from the smoothed-data calls
     if (t.fit.red && t.fit.green) {
-      t.calls = callFrames(normalise(t.fit.red.slice()), normalise(t.fit.green.slice()));
+      t.calls = callFrames(normalise(t.fit.red.slice()), normalise(t.fit.green.slice()), t.q);
       t.callsFitted = true;
       setOnset(t);
     }
@@ -376,6 +402,8 @@ function computeFits() {
 
 function update() {
   readSettings();
+  $('qCtl').hidden = S.scheme !== 'qucci';
+  qucciRange();
   for (const t of tracks) processTrack(t);
   selectTracks();
   computeFits();
@@ -556,7 +584,7 @@ document.addEventListener('click', e => {
 // the display line MTrackJ itself saves. Coordinates are the table's own (pixels); frames must start at 1.
 const MDF_HEAD = ['MTrackJ 1.5.1 Data File', 'Displaying true true true 1 2 0 0 100 10 0 0 0 2 1 12 0 true false false false'];
 function callRuns() {
-  const ph = PHASES[S.preset], keys = [...ph.map(p => p[0]), '-'];
+  const ph = PHASES[S.scheme], keys = [...ph.map(p => p[0]), '-'];
   const out = new Map();   // image → { off, runs: { call: [{ t, i, j }] } }
   for (const t of tracks) {
     if (!out.has(t.image)) out.set(t.image, { list: [] });
@@ -612,7 +640,7 @@ function exportCalls(kind) {
 const shortImg = s => s.length > 28 ? '…' + s.slice(-27) : s;
 const roleCols = () => ROLES.filter(r => S.plot[r.k] && S.ch[r.k]);
 function callKey() {
-  return `<span class="callkey">${PHASES[S.preset].map(([c, nm]) => `<span><i style="background:${col(CALL_COL[c])}"></i>${nm}</span>`).join('')}</span>`;
+  return `<span class="callkey">${PHASES[S.scheme].map(([c, nm]) => `<span><i style="background:${col(CALL_COL[c])}"></i>${nm}</span>`).join('')}</span>`;
 }
 
 /* ---------------- view: intensity traces ---------------- */
@@ -735,7 +763,7 @@ function phaseStats() {
   const dtH = S.dt / 60, use = sel.filter(t => t.calls);
   return use.map(t => {
     const s0 = t.s0, on = t.on;   // cycle start (first red/blue frame) and G1/S (first green after it): see processTrack
-    const cnt = { B: 0, R: 0, Y: 0, G: 0 };
+    const cnt = { B: 0, R: 0, Y: 0, G: 0, W: 0 };
     if (s0 >= 0) for (let i = s0; i < t.n; i++) cnt[t.calls[i]]++;
     // cilium: time present, and when it first appears as a % of the track
     const L = S.ch.cilia && t.ch[S.ch.cilia], c0 = L ? L.findIndex(v => v > 0) : -1;
@@ -748,7 +776,7 @@ function viewPhases(el) {
   if (!S.ch.red || !S.ch.green) { el.innerHTML = '<div class="panel empty">Phase calls need red and green channels: set them under Channels.</div>'; return; }
   const st = phaseStats();
   if (!st.length) { el.innerHTML = '<div class="panel empty">No selected tracks have red and green data.</div>'; return; }
-  const ph = PHASES[S.preset];
+  const ph = PHASES[S.scheme];
   const cats = [...ph.map(([c, nm]) => ({ nm: `${nm}`, c: col(CALL_COL[c]), v: st.map(s => s.h[c]) })),
     { nm: 'G1 (to green onset)', c: col('red'), v: st.map(s => s.onset).filter(Number.isFinite) },
     { nm: 'S/G2/M (from onset)', c: col('green'), v: st.map(s => s.post).filter(Number.isFinite) },
@@ -790,7 +818,7 @@ function viewPhases(el) {
   for (const t of tracks) if (t.calls) t.calls.forEach((c, i) => {
     const k = t.tAbs[i];
     let e = byT.get(k);
-    if (!e) byT.set(k, e = { t: k, n: 0, B: 0, R: 0, Y: 0, G: 0 });
+    if (!e) byT.set(k, e = { t: k, n: 0, B: 0, R: 0, Y: 0, G: 0, W: 0 });
     e.n++; e[c]++;
   });
   const tl = [...byT.values()].sort((a, b) => a.t - b.t), tx = tl.map(e => e.t);
@@ -799,16 +827,16 @@ function viewPhases(el) {
     layers: fracLayers, legend: ph.map(([c, nm]) => [col(CALL_COL[c]), nm]) });
   const pPop = svgPlot({ id: 'pPop', w: 420, h: 240, x: { min: tx[0], max: tx[tx.length - 1], label: 'Time (h)' }, y: { min: 0, max: Math.max(...tl.map(e => e.n)) * 1.08, label: 'Tracked cells' },
     layers: [{ line: true, x: tx, y: tl.map(e => e.n), c: col('accent'), w: 1.6 }] });
-  const tot = { n: 0, B: 0, R: 0, Y: 0, G: 0 };
+  const tot = { n: 0, B: 0, R: 0, Y: 0, G: 0, W: 0 };
   for (const e of tl) for (const k in tot) tot[k] += e[k];
-  const visible = tot.n - tot.B;
+  const visible = tot.n - tot.B, vis = S.scheme === 'qucci' ? ['R', 'Y', 'G', 'W'] : ['R', 'Y', 'G'];
   const overall = `<div class="results">${ph.map(([c, nm]) => `<div><div class="k"><span class="dot" style="background:${col(CALL_COL[c])};width:8px;height:8px"></span> ${esc(nm)}</div><div class="v">${fx(100 * tot[c] / tot.n, 0)} <small>% of cell-frames</small></div></div>`).join('')}
-    <div><div class="k">Visible nuclei (scored by colour)</div><div class="v">${['R', 'Y', 'G'].map(c => `<span style="color:${col(CALL_COL[c])}">${fx(100 * tot[c] / (visible || 1), 0)}</span>`).join(' / ')} <small>% red / yellow / green</small></div></div></div>`;
+    <div><div class="k">Visible nuclei (scored by colour)</div><div class="v">${vis.map(c => `<span style="color:${col(CALL_COL[c])}">${fx(100 * tot[c] / (visible || 1), 0)}</span>`).join(' / ')} <small>% ${vis.map(c => CALL_COL[c]).join(' / ')}</small></div></div></div>`;
   CSV.fractions = { name: 'Phase_fractions_over_time.csv', text: toCSV(['Time_h', 'Cells', ...ph.map(p => p[1].replace(/ /g, '_') + '_fraction')], tl.map(e => [e.t, e.n, ...ph.map(([c]) => e[c] / e.n)])) };
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? ', p27K⁻ ' + S.thrQ : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button><button type="button" class="mini" data-export="mdf" title="MTrackJ data file: overlay the calls on the movie in ImageJ">MTrackJ</button>` + figTools('pRaster', 'Phase_calls'), raster) +
