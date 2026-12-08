@@ -133,8 +133,8 @@
             <p>As in Fucci_Tools, each channel is smoothed with a three-point running mean and scaled to 0–1 within the track:</p>
             <div class="eq"><i>Î</i>(<i>t</i>) = (<i>I</i>(<i>t</i>) − min <i>I</i>) / (max <i>I</i> − min <i>I</i>)</div>
             <p>For the interpolated plot every selected track is resampled to 100 points by linear interpolation, so time is a percentage of the
-            track, and the tracks are averaged point by point. The band is the 95% confidence interval of the mean, 1.96 × SD / √<i>n</i>
-            (the original macro left out the division by <i>n</i> inside the SD). As in Fucci_Tools, the mean is then rescaled to 0–1 (this can be
+            track, and the tracks are averaged point by point. The band is the 95% confidence interval of the mean, 1.96 × SD / √<i>n</i>.
+            As in Fucci_Tools, the mean is then rescaled to 0–1 (this can be
             switched off). For Arl13b data the cilia length is plotted (dashed); for other reporters the blue channel shows a histone or p27 marker.
             Speed, the frame-to-frame displacement divided by the time step, can be shown too: newly divided cells often move fastest
             (<a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al., 2023</a>).</p>
@@ -153,7 +153,7 @@
           </section>
           <section>
             <h4>Phase calls</h4>
-            <p>Following <code>fucci_call_plot.ijm</code>, red and green are smoothed and renormalised repeatedly (10 passes by default), then every
+            <p>Red and green are smoothed and renormalised repeatedly (10 passes by default), then every
             frame is called from two thresholds (0.2 by default):</p>
             <div class="eq">red &gt; θ<sub>R</sub>, green &lt; θ<sub>G</sub> → <span style="color:#ff5a5a">red</span> &nbsp;·&nbsp;
               both &gt; θ → <span style="color:#ffdc32">yellow</span> &nbsp;·&nbsp; green only → <span style="color:#4cdc4c">green</span> &nbsp;·&nbsp;
@@ -180,15 +180,15 @@
           </section>
           <section>
             <h4>Mean squared displacement</h4>
-            <p>The time-ensemble average of <a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">Charsooghi et al. (2011)</a>, as in the lab's <code>Ensemble_Diffusion_Analysis</code> macro and R script.
+            <p>The time-ensemble average of <a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">Charsooghi et al. (2011)</a>.
             The <b>time window</b> (the lag, τ) is how far apart in time two positions of the same cell are: a window of <i>u</i> frames is
             <i>u</i> × the time step, so with 20 min frames a window of 2 frames is 40 min. For each window, every pair of positions that far apart
             in each track is taken, the squared distance the cell moved between them is averaged over all the pairs, and that is the MSD for the window.
             Short windows have many pairs; long windows only come from long tracks, so they have few pairs and are noisier.</p>
             <div class="eq">MSD(<i>u</i>Δ<i>t</i>) = (1/<i>N<sub>u</sub></i>) Σ<sub><i>k</i>,<i>i</i></sub> |<b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i> + <i>u</i>Δ<i>t</i>) − <b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i>)|²</div>
-            <p>As in the macro, the fit starts at a window of 2 frames and keeps adding windows while the MSD is larger than at the one before
-            (2 frames is compared with 1), stopping at the first that is not (or you can set the range). The R port differs slightly: it does not compare
-            2 frames with 1 and stops only at a strict decrease. Windows are counted in frames, so a gap in a track is not treated as one step. The fit is a straight line
+            <p>The fit starts at a window of 2 frames and keeps adding windows while the MSD is larger than at the one before
+            (2 frames is compared with 1), stopping at the first that is not, where the long windows become too noisy to trust (or you can set the range).
+            Windows are counted in frames, so a gap in a track is not treated as one step. The fit is a straight line
             MSD = 4<i>D</i>τ + <i>b</i>, so <i>D</i> = slope / 4; <i>b</i> ≈ 4σ² absorbs localisation error. The anomalous exponent α is the slope
             of log MSD against log τ over the same range (α = 1 for a random walk; the simulator's fractional Brownian motion has α = 2<i>H</i>), so the Hurst exponent is <i>H</i> = α/2.
             <i>H</i> = 0.5 is a random walk, above 0.5 persistent and below 0.5 anti-persistent. The per-track table repeats the fit on each track's own

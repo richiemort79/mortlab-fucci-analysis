@@ -955,7 +955,7 @@ function viewMotion(el) {
   ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
   const ctl = `<div class="ctlrow">
     <label>Fit from time window (frames) <input type="number" id="mStart" min="1" step="1" value="${M.start}"></label>
-    <label><input type="checkbox" id="mAuto" ${M.auto ? 'checked' : ''}> while increasing (as the macro)</label>
+    <label><input type="checkbox" id="mAuto" ${M.auto ? 'checked' : ''}> while the MSD keeps rising</label>
     <label>or to <input type="number" id="mEnd" min="2" step="1" value="${M.end}" ${M.auto ? 'disabled' : ''}></label>
     <label>Min. pairs per window <input type="number" id="mPairs" min="1" step="1" value="${M.minPairs}"></label></div>`;
   el.innerHTML =
