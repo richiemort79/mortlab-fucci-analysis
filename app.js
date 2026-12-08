@@ -256,6 +256,9 @@ function processTrack(tr) {
   for (const r of ROLES) {
     const c = S.ch[r.k];
     if (!c || !tr.ch[c]) continue;
+    // Qucci p27K⁻ stays on the dataset scale (1 = G0 level), as for the G0 calls: normalising it per track would lift
+    // every cycling cell's mid-G1 peak to 1
+    if (S.norm && pScaled(r.k)) { tr.prof[r.k] = qucciQ(tr); continue; }
     const a = tr.ch[c].slice();
     for (let p = 0; p < S.smoothP; p++) smooth(a);
     if (S.norm) normalise(a);
@@ -301,6 +304,7 @@ const callFrames = (R, G, Q) => R.map((r, i) => Q && Q[i] > S.thrQ ? 'W' : r > S
 // G0. The top of the scale is the G0 level if one is given (raw intensity of a quiescent nucleus), otherwise the 99th
 // percentile: that is only right if some cells are quiescent, or the mid-G1 peaks set the top and are called G0
 let qRange = null;
+const pScaled = k => k === 'cyan' && !!qRange;   // channel plotted on the Qucci dataset scale
 function qucciRange() {
   qRange = null;
   const c = S.ch.cyan;
@@ -382,7 +386,7 @@ function computeFits() {
     t.fit = {};
     for (const k in templates) {
       const y = t.prof[k];
-      if (!y) continue;
+      if (!y || pScaled(k)) continue;   // Qucci p27K⁻ is not fitted: the mean mixes G0 and cycling cells
       const x = ps.map(p => at(templates[k], p)), lf = linfit(x, y);
       // the template must describe the track: an inverted or poor fit (R² < 0.25) is shown unfitted
       if (!(lf.slope > 0) || !(lf.r2 >= FIT_MIN_R2)) { (t.unfit = t.unfit || []).push(k); continue; }
@@ -521,7 +525,7 @@ function svgPlot(o) {
       }
     } else if (L.segs) {
       for (const [x0, y0, x1, y1, sc] of L.segs)
-        P.push(`<line x1="${sx(x0).toFixed(2)}" y1="${sy(y0).toFixed(2)}" x2="${sx(x1).toFixed(2)}" y2="${sy(y1).toFixed(2)}" stroke="${sc || c}" stroke-width="${L.w ?? 1}" stroke-opacity="${L.op ?? 1}"/>`);
+        P.push(`<line x1="${sx(x0).toFixed(2)}" y1="${sy(y0).toFixed(2)}" x2="${sx(x1).toFixed(2)}" y2="${sy(y1).toFixed(2)}" stroke="${sc || c}" stroke-width="${L.w ?? 1}" stroke-opacity="${L.op ?? 1}"${L.dash ? ` stroke-dasharray="${L.dash}"` : ''}/>`);
     } else if (L.text) {
       for (const [x, y, s, anchor, tc] of L.text)
         P.push(`<text x="${sx(x).toFixed(2)}" y="${sy(y).toFixed(2)}" text-anchor="${anchor || 'start'}" fill="${tc || c}" font-size="${L.fs || fs}">${esc(s)}</text>`);
@@ -667,6 +671,11 @@ function tracePlot(tr, big) {
     layers.push({ rects: tr.calls.map((c, i) => [tr.tRel[i] - dtH / 2, tr.tRel[i] + dtH / 2, -0.14, -0.05, col(CALL_COL[c])]) });
   }
   let ymax = 1;
+  if (S.norm && pScaled('cyan') && roles.some(r => r.k === 'cyan') && tr.prof.cyan) {
+    ymax = Math.max(1, ...tr.prof.cyan);   // G0 can sit a little above the top of the scale
+    const t1 = Math.max(tr.tRel[tr.n - 1], S.dt / 60);
+    layers.unshift({ segs: [[0, S.thrQ, t1, S.thrQ, col('cilia')]], w: 0.8, dash: '3 3', op: 0.6 });   // G0 threshold
+  }
   if (!S.norm) { ymax = -Infinity; for (const r of roles) for (const v of tr.prof[r.k] || []) ymax = Math.max(ymax, v); if (!Number.isFinite(ymax)) ymax = 1; }
   const yLo = S.norm ? ymin : 0;
   return svgPlot({
@@ -726,7 +735,7 @@ function viewInterp(el) {
     if (!arr.length) continue;
     per[r.k] = arr;
     const s = meanCI(arr);
-    if (INT.renorm) {   // as Fucci_Tools: rescale the mean to 0–1 after averaging (the CI scales with it)
+    if (INT.renorm && !pScaled(r.k)) {   // as Fucci_Tools: rescale the mean to 0–1 after averaging (the CI scales with it)
       const lo = Math.min(...s.m), d = Math.max(...s.m) - lo || 1;
       for (const a of [s.m, s.lo, s.hi]) for (let i = 0; i < a.length; i++) a[i] = (a[i] - lo) / d;
     }

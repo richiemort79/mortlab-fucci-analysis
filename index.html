@@ -165,7 +165,8 @@
             from 0 to 1 over the whole dataset rather than per track, so the p27 peak of cycling cells in mid-G1 stays below G0. The top of the scale is
             the <b>p27K⁻ G0 level</b> if you give one (the raw intensity of a quiescent nucleus, e.g. from a confluent control), otherwise the
             99th percentile of the data. The automatic scale is only right if some cells are quiescent: without them the mid-G1 peaks set the top
-            and are called G0; frames above the p27K⁻ threshold (0.75 by default, midway between the simulator's mid-G1 peak of 0.5 and G0 at 1) are called G0 whatever red and green show. On a simulated Qucci culture grown to
+            and are called G0; frames above the p27K⁻ threshold (0.75 by default, midway between the simulator's mid-G1 peak of 0.5 and G0 at 1) are called G0 whatever red and green show. The plots show p27K⁻ on the same scale (1 = the G0 level, with the threshold as a dashed line), not normalised per track,
+            and it is not fitted to the mean cycle or rescaled after averaging, so a cycling cell's mid-G1 peak stays visibly below G0. On a simulated Qucci culture grown to
             confluence this agrees with the true G0 state in 99% of cell-frames. The time in each call is summed per track
             (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
