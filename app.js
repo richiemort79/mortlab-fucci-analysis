@@ -545,7 +545,69 @@ document.addEventListener('click', e => {
   if (b.dataset.svg) download(b.dataset.name + '.svg', svgText(b.dataset.svg), 'image/svg+xml');
   else if (b.dataset.png) savePNG(b.dataset.png, b.dataset.name + '.png');
   else if (b.dataset.csv && CSV[b.dataset.csv]) download(CSV[b.dataset.csv].name, CSV[b.dataset.csv].text, 'text/csv');
+  else if (b.dataset.export) exportCalls(b.dataset.export);
 });
+
+/* ---------------- phase calls for ImageJ ---------------- */
+// MTrackJ data file of the phase calls, to overlay on the movie (Plugins › Tracking › MTrackJ › Load). As the
+// "Parse to mdf2" tool in Fucci_Tools, but MTrackJ colours whole tracks, not points, so each run of frames with one
+// call becomes its own MTrackJ track, coloured like the plots, with one cluster per call. MTrackJ track ids are
+// integers: the calls CSV maps them back to the Fucci_Tools track names. Written in the MTrackJ 1.5.1 format, with
+// the display line MTrackJ itself saves. Coordinates are the table's own (pixels); frames must start at 1.
+const MDF_HEAD = ['MTrackJ 1.5.1 Data File', 'Displaying true true true 1 2 0 0 100 10 0 0 0 2 1 12 0 true false false false'];
+function callRuns() {
+  const ph = PHASES[S.preset], keys = [...ph.map(p => p[0]), '-'];
+  const out = new Map();   // image → { off, runs: { call: [{ t, i, j }] } }
+  for (const t of tracks) {
+    if (!out.has(t.image)) out.set(t.image, { list: [] });
+    out.get(t.image).list.push(t);
+  }
+  let id = 0;
+  for (const [, g] of out) {
+    const f0 = Math.min(...g.list.map(t => t.frames[0]));
+    g.off = f0 < 1 ? 1 - f0 : 0;   // TrackMate frames start at 0
+    g.runs = Object.fromEntries(keys.map(k => [k, []]));
+    const all = [];
+    for (const t of g.list) {
+      const c = i => t.calls ? t.calls[i] : '-';
+      for (let i = 0; i < t.n;) {
+        let j = i;
+        while (j + 1 < t.n && c(j + 1) === c(i)) j++;
+        all.push({ t, i, j, c: c(i) });
+        i = j + 1;
+      }
+    }
+    for (const k of keys) for (const r of all.filter(r => r.c === k)) { r.id = ++id; g.runs[k].push(r); }
+  }
+  return { ph, keys, out };
+}
+function exportCalls(kind) {
+  const { ph, keys, out } = callRuns(), hex = c => (c === '-' ? '#ffffff' : PAL.dark[CALL_COL[c]]).slice(1).toUpperCase();
+  const nm = Object.fromEntries([...ph, ['-', 'not called']]);
+  if (kind === 'calls') {
+    const rows = [];
+    for (const [img, g] of out) for (const k of keys) for (const r of g.runs[k]) for (let i = r.i; i <= r.j; i++)
+      rows.push([img, r.t.name, r.t.mother, r.t.frames[i], r.t.px[i], r.t.py[i], k, nm[k], r.id]);
+    rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[3] - b[3]);
+    download('Phase_calls_per_frame.csv', toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', 'Call', 'Phase', 'MTrackJ_Track'], rows), 'text/csv');
+    return;
+  }
+  for (const [img, g] of out) {
+    const L = [...MDF_HEAD, 'Assembly 1 FFFFFF'];
+    let cl = 0;
+    for (const k of keys) {
+      if (!g.runs[k].length) continue;
+      L.push(`Cluster ${++cl} ${hex(k)}`);
+      for (const r of g.runs[k]) {
+        L.push(`Track ${r.id} ${hex(k)} true`);
+        for (let i = r.i, p = 1; i <= r.j; i++, p++)
+          L.push(`Point ${p} ${(+r.t.px[i]).toFixed(1)} ${(+r.t.py[i]).toFixed(1)} 1.0 ${(r.t.frames[i] + g.off).toFixed(1)} 1.0`);
+      }
+    }
+    L.push('End of MTrackJ Data File');
+    download((img || 'Fucci') + '_phase_calls.mdf', L.join('\n') + '\n', 'text/plain');
+  }
+}
 
 const shortImg = s => s.length > 28 ? '…' + s.slice(-27) : s;
 const roleCols = () => ROLES.filter(r => S.plot[r.k] && S.ch[r.k]);
@@ -749,7 +811,7 @@ function viewPhases(el) {
     card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
-    card('Calls per frame', callKey(), figTools('pRaster', 'Phase_calls'), raster) +
+    card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button><button type="button" class="mini" data-export="mdf" title="MTrackJ data file: overlay the calls on the movie in ImageJ">MTrackJ</button>` + figTools('pRaster', 'Phase_calls'), raster) +
     card('Per track', S.complete ? 'complete cycles only (✓ on the traces)' : 'durations are only cycle phases for complete cycles: tick Complete cycles only', csvTool('phaseTracks'), perTrack);
 }
 

@@ -161,6 +161,11 @@
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
             <p>The phase fractions over time count, at each time point, how many tracked cells are in each call, as in the simulator's
             phase plot. These use every selected track, including incomplete ones, so they show the population at each moment rather than whole cycles.</p>
+            <p>To check the calls against the movie, <b>MTrackJ</b> on the calls-per-frame plot saves an MTrackJ data file for each image,
+            as the <i>Parse to mdf2</i> tool in Fucci_Tools does. Load it on the image in ImageJ with MTrackJ's Load. MTrackJ colours whole tracks,
+            so each run of frames with one call is saved as a separate MTrackJ track in that call's colour, with one cluster per call in cycle order.
+            Coordinates are the results table's own pixels. <b>Calls CSV</b> lists every tracked point with its call and the MTrackJ track it belongs to,
+            which maps the numbered MTrackJ tracks back to the Fucci_Tools names.</p>
           </section>
           <section>
             <h4>Mean squared displacement</h4>
