@@ -915,7 +915,7 @@ function viewMotion(el) {
     }
     return { t, path, net, T, speed: T > 0 ? path / T : NaN, straight: path > 0 ? net / path : NaN, alpha, H: alpha / 2, D: Dt };
   });
-  CSV.motility = { name: 'Track_motility.csv', text: toCSV(['Image_ID', 'Track', 'Frames', 'Duration_h', 'Path_um', 'Net_displacement_um', 'Mean_speed_um_per_h', 'Straightness', 'D_um2_per_min', 'Alpha', 'Hurst'],
+  CSV.motility = { name: 'Track_motility.csv', text: toCSV(['Image_ID', 'Track', 'Frames', 'Duration_h', 'Accumulated_distance_um', 'Euclidean_distance_um', 'Mean_speed_um_per_h', 'Persistence', 'D_um2_per_min', 'Alpha', 'Hurst'],
     per.map(p => [p.t.image, p.t.name, p.t.n, p.T, p.path, p.net, p.speed, p.straight, p.D, p.alpha, p.H])) };
 
   const taus = msd.map(r => r.tau), vals = msd.map(r => r.msd);
@@ -949,7 +949,7 @@ function viewMotion(el) {
     ['D (MSD = 4Dτ + b)', `${fsig(D)} <small>µm²/min</small>`], ['', `${fsig(D * 60)} <small>µm²/h</small>`], ['', `${fsig(D / 60)} <small>µm²/s</small>`],
     ['Slope', `${fsig(fit ? fit.slope : NaN)} <small>µm²/min</small>`], ['Intercept b', `${fsig(fit ? fit.icpt : NaN)} <small>µm²</small>`], ['R²', fx(fit ? fit.r2 : NaN, 4)],
     ['Anomalous exponent α', fx(alpha, 3)], ['Fit region', fitRows.length ? `${fitRows[0].u}–${fitRows[fitRows.length - 1].u} frames <small>(${fsig(fitRows[0].tau)}–${fsig(fitRows[fitRows.length - 1].tau)} min)</small>` : '–'],
-    ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Straightness', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
+    ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Persistence (Euclidean / accumulated)', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
     ['Hurst exponent (ensemble)', `${fx(alpha / 2, 3)} <small>= α / 2</small>`],
     ['Hurst exponent (per track)', (() => { const h = per.map(p => p.H).filter(Number.isFinite); return h.length ? `${fx(mean(h), 2)} <small>± ${fx(sd(h), 2)} (${h.length} tracks)</small>` : '–'; })()],
   ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
@@ -966,7 +966,7 @@ function viewMotion(el) {
     card('Tracks, origin-zeroed', `<label style="font-weight:400"><select id="mCol" class="mini"><option value="calls">colour: phase call</option><option value="track">colour: track</option></select></label>`, figTools('pZero', 'Zeroed_tracks'), pZero) +
     card('Pairs per time window', 'red line: end of fit', figTools('pPairs', 'MSD_pairs'), pPairs) +
     `</div>` +
-    card('Per-track motility', 'D, α and H from each track’s own time-averaged MSD, time windows from the fit start to a quarter of the track', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th>path (µm)</th><th>net (µm)</th><th>speed (µm/h)</th><th>straightness</th><th>D (µm²/min)</th><th>α</th><th>H</th></tr></thead><tbody>${per.map(p =>
+    card('Per-track motility', 'persistence = Euclidean / accumulated distance · D, α and H from each track’s own time-averaged MSD, time windows from the fit start to a quarter of the track', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th title="total distance along the track">accumulated (µm)</th><th title="straight-line distance from first to last position">Euclidean (µm)</th><th>speed (µm/h)</th><th title="Euclidean / accumulated: 1 = a straight line">persistence</th><th>D (µm²/min)</th><th>α</th><th>H</th></tr></thead><tbody>${per.map(p =>
       `<tr><td>${esc(p.t.name)}</td><td>${p.t.n}</td><td>${fx(p.T)}</td><td>${fx(p.path, 1)}</td><td>${fx(p.net, 1)}</td><td>${fx(p.speed, 1)}</td><td>${fx(p.straight, 3)}</td><td>${fsig(p.D, 3)}</td><td>${fx(p.alpha, 2)}</td><td>${fx(p.H, 2)}</td></tr>`).join('')}</tbody></table></div>`);
   $('mCol').value = M.colour;
   const re = () => { dirty.add('motion'); render(); };
