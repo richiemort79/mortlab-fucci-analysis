@@ -47,6 +47,18 @@ Two examples are included in [`examples/`](examples) and load from buttons on th
 - Arl13b-Fucci2a cells tracked with Fucci_Tools (20 min frames, 0.42 µm/px).
 - 72 h of Arl13b-Fucci2a cells from the simulator (20 founders, 388 tracks), with cilia lengths.
 
+Small test sets from each simulator reporter are in [`examples/simulator/`](examples/simulator). Drop one on the page to load it.
+Each was exported at 20 min frames with 5% noise and the reporter is set from its file name:
+
+| File | Reporter | Run |
+|---|---|---|
+| `FucciSim_sa_20min_Results.csv` | Fucci(SA) / Fucci2a | 72 h, 8 founders, 150 tracks |
+| `FucciSim_h2bsa_20min_Results.csv` | H2B-Fucci(SA) | 72 h, 8 founders, 160 tracks |
+| `FucciSim_ca_20min_Results.csv` | Fucci(CA) | 72 h, 8 founders, 130 tracks |
+| `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 8 founders, 140 tracks |
+| `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 4 founders, 246 tracks; grown to confluence, so cells enter G0 |
+| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 8 founders, 162 tracks, with cilia lengths |
+
 ## Links
 `?example=tracked` or `?example=sim` loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:
 https://richiemort79.github.io/mortlab-fucci-analysis/?example=sim&tab=phases
