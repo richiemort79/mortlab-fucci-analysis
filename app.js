@@ -162,7 +162,11 @@ async function loadFiles(fileList) {
     $('example').value = '';
     loadTexts(res, true);
   } catch (e) {   // show the problem rather than failing silently
-    $('dataSummary').innerHTML = `<div style="color:#ff7a5c">Could not read ${esc([...fileList].map(f => f.name).join(', '))}: ${esc(e.message)}</div>`;
+    const names = esc([...fileList].map(f => f.name).join(', '));
+    // a sandboxed browser (Flatpak or Snap on Linux) is told the dropped file's path but may not be allowed to open it
+    $('dataSummary').innerHTML = e.name === 'NotFoundError' || e.name === 'NotReadableError'
+      ? `<div style="color:#ff7a5c">Your browser could not open the dropped file ${names}. This happens when the browser is sandboxed (e.g. a Flatpak or Snap browser on Linux) and the file is in a folder it cannot see. Click the box above to choose the file instead, or drag it from your Downloads or Documents folder.</div>`
+      : `<div style="color:#ff7a5c">Could not read ${names}: ${esc(e.message)}</div>`;
   }
 }
 
