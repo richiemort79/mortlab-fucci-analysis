@@ -7,17 +7,20 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 /* ---------------- constants ---------------- */
 // Fucci_Tools profile order: cyan, green, red, far-red, brightfield (pro_channel_order = 12304 for the example data)
+const LEN = 9;   // internal channel number for the cilia Length column
+const chLabel = c => c === LEN ? 'Length' : 'Ch' + c;
 const ROLES = [
   { k: 'cyan', name: 'Cyan', def: 1, plot: true },
   { k: 'green', name: 'Green', def: 2, plot: true },
   { k: 'red', name: 'Red', def: 3, plot: true },
   { k: 'fred', name: 'Far-red', def: 0, plot: true },
   { k: 'bright', name: 'Bright', def: 4, plot: false },
+  { k: 'cilia', name: 'Cilia length', def: LEN, plot: true },   // the Fucci_Tools Length column (Arl13b cilia)
 ];
 const PAL = {
-  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', yellow: '#ffdc32', blue: '#7d8cff',
+  dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', cilia: '#f2f2f2', yellow: '#ffdc32', blue: '#7d8cff',
     accent: '#4f9cf0', fit: '#ff7a5c', grey: '#8a8a8a', bg: '#0d0d0d', fg: '#e8e8e8', grid: '#242424', axis: '#5a5a5a', sub: '#9a9a9a' },
-  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', yellow: '#d4a800', blue: '#4a5ad8',
+  light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', cilia: '#444444', yellow: '#d4a800', blue: '#4a5ad8',
     accent: '#2166ac', fit: '#d6604d', grey: '#9a9a9a', bg: '#ffffff', fg: '#222222', grid: '#e6e6e6', axis: '#888888', sub: '#666666' },
 };
 const CALL_COL = { R: 'red', Y: 'yellow', G: 'green', B: 'blue' };
@@ -58,6 +61,8 @@ function parseTable(text, fname) {
   if (iT < 0 || iF < 0 || iX < 0 || iY < 0) throw new Error(`${fname}: needs Track, Frame (or Slice), X and Y columns`);
   const chCols = [];
   hdr.forEach((h, j) => { const m = /^Ch(\d+)_Mean$/i.exec(h); if (m) chCols.push([+m[1], j]); });
+  const iL = find('Length');
+  if (iL >= 0) chCols.push([LEN, iL]);
   const map = new Map();
   for (let r = 1; r < lines.length; r++) {
     const v = split(lines[r]);
@@ -86,7 +91,9 @@ function parseTable(text, fname) {
     delete tr.rows;
     out.push(tr);
   }
-  return { tracks: out, chans: chCols.map(c => c[0]) };
+  // the cilia Length column only counts if something was measured
+  const chans = chCols.map(c => c[0]).filter(c => c !== LEN || out.some(t => t.ch[LEN].some(v => v > 0)));
+  return { tracks: out, chans };
 }
 
 function nameOrder(a, b) {
@@ -112,6 +119,9 @@ function addTracks(list) {
     const p = byKey.get(tr.image + '\u0001' + tr.name.slice(0, -1));
     if (p) { tr.parent = p; p.children.push(tr); }
   }
+  // does each image follow lineages beyond the first daughters (granddaughters recorded)?
+  const deep = new Set(tracks.filter(t => t.parent && t.children.length).map(t => t.image));
+  for (const tr of tracks) tr.deep = deep.has(tr.image);
 }
 
 function clearData() { dupNotes = []; tracks = []; byKey = new Map(); chansPresent = new Set(); page = 0; }
@@ -123,8 +133,7 @@ function autoSettings(files) {
     $('dt').value = sim[2]; $('cal').value = 1;
     $('preset').value = ['ca', 'h1ca', 'qucci'].includes(sim[1].toLowerCase()) ? 'ca' : 'sa';
   }
-  const anyComplete = tracks.some(t => t.parent && t.children.length);
-  $('complete').checked = anyComplete;
+  $('complete').checked = false;   // switched on after processing if any complete cycles are found
   $('useD').checked = true; $('useM').checked = false;
   const nChildren = tracks.filter(t => !t.mother).length;
   if (!nChildren) $('useM').checked = true;   // no lineage information (e.g. a Manual Tracking table): use every track
@@ -132,6 +141,9 @@ function autoSettings(files) {
     const s = $('ch-' + r.k);
     if (!chansPresent.has(+s.value)) s.value = r.def && chansPresent.has(r.def) ? r.def : 0;
   }
+  // with Arl13b data plot the measured cilia length rather than the Cerulean intensity; otherwise plot the blue
+  // channel, where a histone or p27 marker would show
+  $('pl-cyan').checked = !chansPresent.has(LEN);
   void files;
 }
 
@@ -154,6 +166,7 @@ function loadTexts(list, replace) {
   buildChannelMap();
   autoSettings(list);
   update();
+  if (tracks.some(t => t.complete && !t.mother)) { $('complete').checked = true; update(); }
   if (errs.length) $('dataSummary').innerHTML += `<div style="color:#ff7a5c">${errs.map(esc).join('<br>')}</div>`;
 }
 
@@ -166,7 +179,7 @@ const getText = url => new Promise((ok, fail) => {
   x.send();
 });
 async function loadExample(which) {
-  const files = which === 'sim' ? ['FucciSim_sa_20min_Results.csv'] : ['Arl13bCerulean-Fucci2a_Example_Results.csv'];
+  const files = which === 'sim' ? ['FucciSim_arl_20min_Results.csv'] : ['Arl13bCerulean-Fucci2a_Example_Results.csv'];
   try {
     const list = [];
     for (const f of files) list.push([f, await getText('examples/' + f)]);
@@ -182,10 +195,10 @@ function buildChannelMap() {
   const el = $('chmap');
   const prev = {};
   for (const r of ROLES) { const s = $('ch-' + r.k); if (s) prev[r.k] = [s.value, $('pl-' + r.k).checked]; }
-  const opts = [0, 1, 2, 3, 4, 5].map(c => `<option value="${c}">${c ? 'Ch' + c : '–'}</option>`).join('');
+  const optsFor = r => (r.k === 'cilia' ? [0, LEN] : [0, 1, 2, 3, 4, 5]).map(c => `<option value="${c}">${c ? chLabel(c) : '–'}</option>`).join('');
   el.innerHTML = '<span></span><span class="h">colour</span><span class="h">column</span><span class="h">plot</span>' +
     ROLES.map(r => `<span class="dot" style="background:${PAL.dark[r.k]}"></span><label for="ch-${r.k}">${r.name}</label>
-      <select id="ch-${r.k}">${opts}</select><input type="checkbox" id="pl-${r.k}" ${r.plot ? 'checked' : ''} aria-label="Plot ${r.name}">`).join('');
+      <select id="ch-${r.k}">${optsFor(r)}</select><input type="checkbox" id="pl-${r.k}" ${r.plot ? 'checked' : ''} aria-label="Plot ${r.name}">`).join('');
   for (const r of ROLES) {
     $('ch-' + r.k).value = prev[r.k] ? prev[r.k][0] : r.def;
     if (prev[r.k]) $('pl-' + r.k).checked = prev[r.k][1];
@@ -197,7 +210,7 @@ function readSettings() {
   S = {
     dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value,
     useM: $('useM').checked, useD: $('useD').checked, complete: $('complete').checked, minLen: Math.max(2, num('minLen', 5)),
-    smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('norm').checked,
+    smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('norm').checked, smoothMode: $('smoothMode').value,
     smoothC: Math.max(0, Math.round(num('smoothC', 10))), thrR: num('thrR', 0.2), thrG: num('thrG', 0.2),
     theme: $('theme').value, ch: {}, plot: {},
   };
@@ -252,6 +265,28 @@ function processTrack(tr) {
     for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); normalise(R); normalise(G); }
     tr.calls = R.map((r, i) => r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
   }
+  // a daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue
+  // frame (s0), and G1/S is the first yellow or green frame after that (on)
+  tr.s0 = -1; tr.on = -1;
+  if (tr.calls) {
+    tr.s0 = tr.calls.findIndex(c => c === 'R' || c === 'B');
+    if (tr.s0 >= 0) for (let i = tr.s0 + 1; i < tr.n; i++) if (tr.calls[i] === 'Y' || tr.calls[i] === 'G') { tr.on = i; break; }
+  }
+  tr.onFrac = tr.on > 0 && tr.n > 1 ? tr.on / (tr.n - 1) : NaN;
+  // Complete cycle (followed from one division to the next). Where the table follows lineages past the daughters
+  // (the simulator), that means the track has a recorded mother and daughters. In a Fucci_Tools table, daughters are
+  // tracked to their own mitosis, but the mitosis click can be a frame early or late and cytokinesis may not be
+  // reached: a daughter counts as complete if Geminin is at its late-cycle peak in the last four frames.
+  if (tr.deep) tr.complete = !!(tr.parent && tr.children.length);
+  else {
+    tr.complete = false;
+    if (!tr.mother && cg && tr.ch[cg] && tr.n >= 6) {
+      const g = smooth(tr.ch[cg].slice());
+      let lo = Infinity, late = -Infinity, end = -Infinity;
+      for (let i = 0; i < tr.n; i++) { lo = Math.min(lo, g[i]); if (i >= Math.floor(0.4 * tr.n)) late = Math.max(late, g[i]); if (i >= tr.n - 4) end = Math.max(end, g[i]); }
+      tr.complete = late > lo && (end - lo) >= 0.8 * (late - lo);
+    }
+  }
   // speed (µm/h) between consecutive frames, assigned to the later frame; the first frame copies the second
   tr.speed = tr.xu.map((x, i) => i === 0 ? NaN :
     Math.hypot(x - tr.xu[i - 1], tr.yu[i] - tr.yu[i - 1]) / ((tr.frames[i] - tr.frames[i - 1]) * dtH));
@@ -259,19 +294,50 @@ function processTrack(tr) {
 }
 
 function selectTracks() {
-  sel = tracks.filter(t => (t.mother ? S.useM : S.useD) && t.n >= S.minLen && (!S.complete || (t.parent && t.children.length)));
+  sel = tracks.filter(t => (t.mother ? S.useM : S.useD) && t.n >= S.minLen && (!S.complete || t.complete));
+}
+
+// "Fit to mean cycle" smoothing: each channel of each track is fitted with the mean interpolated curve of the selected
+// tracks, time-warped piecewise-linearly so the track's own G1/S (green onset) lines up with the mean onset, then
+// scaled and offset by least squares.
+let templates = {}, templateOn = NaN;
+function computeFits() {
+  templates = {}; templateOn = NaN;
+  for (const t of tracks) t.fit = null;
+  if (S.smoothMode !== 'fit' || !sel.length) return;
+  const NP = 100, use = sel.filter(t => t.n >= 2);
+  const ons = use.map(t => t.onFrac).filter(Number.isFinite);
+  templateOn = ons.length ? mean(ons) : NaN;
+  for (const r of ROLES) {
+    const arr = use.filter(t => t.prof[r.k]).map(t => resample(t.prof[r.k], NP));
+    if (arr.length) templates[r.k] = normalise(arr[0].map((_, i) => mean(arr.map(a => a[i]))));
+  }
+  const at = (T, p) => { const x = Math.max(0, Math.min(1, p)) * (T.length - 1), j = Math.min(T.length - 2, Math.floor(x)), f = x - j; return T[j] * (1 - f) + T[j + 1] * f; };
+  for (const t of tracks) {
+    if (t.n < 3) continue;
+    const f = t.onFrac, F = templateOn, warp = Number.isFinite(f) && Number.isFinite(F) && f > 0 && f < 1;
+    const ps = t.frames.map((_, i) => { const u = i / (t.n - 1); return !warp ? u : u < f ? u / f * F : F + (u - f) / (1 - f) * (1 - F); });
+    t.fit = {};
+    for (const k in templates) {
+      const y = t.prof[k];
+      if (!y) continue;
+      const x = ps.map(p => at(templates[k], p)), lf = linfit(x, y);
+      if (Number.isFinite(lf.slope)) t.fit[k] = x.map(v => lf.icpt + lf.slope * v);
+    }
+  }
 }
 
 function update() {
   readSettings();
   for (const t of tracks) processTrack(t);
   selectTracks();
+  computeFits();
   const imgs = new Set(tracks.map(t => t.image));
-  const nM = tracks.filter(t => t.mother).length, nComp = tracks.filter(t => t.parent && t.children.length).length;
+  const nM = tracks.filter(t => t.mother).length, nComp = tracks.filter(t => t.complete).length;
   const nRows = tracks.reduce((s, t) => s + t.n, 0);
   $('dataSummary').innerHTML = tracks.length
     ? `<b>${tracks.length}</b> tracks (${nM} mothers, ${tracks.length - nM} daughters, ${nComp} complete cycles) · ` +
-      `${nRows.toLocaleString()} rows · ${imgs.size} image${imgs.size > 1 ? 's' : ''} · channels ${[...chansPresent].sort().map(c => 'Ch' + c).join(', ') || 'none'}`
+      `${nRows.toLocaleString()} rows · ${imgs.size} image${imgs.size > 1 ? 's' : ''} · channels ${[...chansPresent].sort().map(chLabel).join(', ') || 'none'}`
     : 'No data loaded.';
   if (dupNotes.length) $('dataSummary').innerHTML += `<div style="color:#ffb35c">Repeated frame dropped in ${dupNotes.slice(0, 6).map(esc).join(', ')}${dupNotes.length > 6 ? ` and ${dupNotes.length - 6} more` : ''}.</div>`;
   $('selSummary').textContent = tracks.length ? `${sel.length} tracks selected for traces, phases and migration.` : '';
@@ -447,8 +513,14 @@ function tracePlot(tr, big) {
   for (const r of roles) {
     const a = tr.prof[r.k];
     if (!a) continue;
-    layers.push({ line: true, x: tr.tRel, y: a, c: col(r.k), w: big ? 1.6 : 1.2 });
-    layers.push({ pts: true, x: tr.tRel, y: a, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
+    const dash = r.k === 'cilia' ? '4 3' : undefined, fitted = tr.fit && tr.fit[r.k];
+    if (fitted) {   // fit to the mean cycle: measured points faint, fitted curve solid
+      layers.push({ pts: true, x: tr.tRel, y: a, c: col(r.k), r: big ? 2 : 1.2, op: 0.35 });
+      layers.push({ line: true, x: tr.tRel, y: fitted, c: col(r.k), w: big ? 2 : 1.5, dash });
+    } else {
+      layers.push({ line: true, x: tr.tRel, y: a, c: col(r.k), w: big ? 1.6 : 1.2, dash });
+      layers.push({ pts: true, x: tr.tRel, y: a, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
+    }
   }
   if (tr.calls) {
     const dtH = S.dt / 60;
@@ -469,18 +541,21 @@ function tracePlot(tr, big) {
 function viewTraces(el) {
   const nP = Math.ceil(sel.length / PAGE) || 1, list = sel.slice(page * PAGE, page * PAGE + PAGE);
   const rows = [];
+  const used = ROLES.filter(r => S.ch[r.k]), fitMode = S.smoothMode === 'fit';
   for (const t of sel) for (let i = 0; i < t.n; i++)
-    rows.push([t.image, t.name, t.mother, t.frames[i], t.tRel[i], ...ROLES.filter(r => S.ch[r.k]).map(r => t.prof[r.k] ? t.prof[r.k][i] : NaN), t.calls ? t.calls[i] : '']);
+    rows.push([t.image, t.name, t.mother, t.complete ? 1 : 0, t.frames[i], t.tRel[i], ...used.map(r => t.prof[r.k] ? t.prof[r.k][i] : NaN),
+      ...(fitMode ? used.map(r => t.fit && t.fit[r.k] ? t.fit[r.k][i] : NaN) : []), t.calls ? t.calls[i] : '']);
   CSV.traces = { name: 'Fucci_processed_traces.csv',
-    text: toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'Time_h', ...ROLES.filter(r => S.ch[r.k]).map(r => r.name), 'Call'], rows) };
+    text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frame', 'Time_h', ...used.map(r => r.name.replace(/ /g, '_')),
+      ...(fitMode ? used.map(r => r.name.replace(/ /g, '_') + '_fit') : []), 'Call'], rows) };
   const pager = nP > 1 ? `<div class="pager"><button type="button" class="mini" id="pgPrev" ${page ? '' : 'disabled'}>‹ Prev</button>
     Tracks ${page * PAGE + 1}–${Math.min(sel.length, (page + 1) * PAGE)} of ${sel.length}
     <button type="button" class="mini" id="pgNext" ${page < nP - 1 ? '' : 'disabled'}>Next ›</button></div>` : '';
-  const key = roleCols().map(r => `<span><i style="background:${col(r.k)}"></i>${r.name} (Ch${S.ch[r.k]})</span>`).join('');
-  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${S.norm ? 'normalised' : 'raw'}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'} · click a plot to enlarge`,
+  const key = roleCols().map(r => `<span><i style="background:${col(r.k)}"></i>${r.name} (${chLabel(S.ch[r.k])})</span>`).join('');
+  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${S.norm ? 'normalised' : 'raw'}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'}${S.smoothMode === 'fit' ? ', fitted to the mean cycle' : ''} · click a plot to enlarge`,
     csvTool('traces'),
     `<div class="ctlrow"><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase call</span> ' + callKey() : ''}</div>
-     ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (mother)' : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
+     ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (mother)' : ''}${t.complete ? ' ✓' : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
        : '<div class="empty">No tracks match the selection. Tick Mothers or Daughters, or untick Complete cycles only.</div>'}${pager}`);
   if ($('pgPrev')) { $('pgPrev').onclick = () => { page--; dirty.add('traces'); render(); }; $('pgNext').onclick = () => { page++; dirty.add('traces'); render(); }; }
   el.querySelectorAll('.cell').forEach(c => c.addEventListener('click', () => {
@@ -501,6 +576,7 @@ function meanCI(rowsArr) {
   }
   return { m, lo, hi, n };
 }
+const INT = { renorm: true, speed: false };
 function viewInterp(el) {
   const NP = 100, use = sel.filter(t => t.n >= 2), roles = roleCols(), xs = [...Array(NP).keys()];
   if (!use.length) { el.innerHTML = '<div class="panel empty">No tracks selected.</div>'; return; }
@@ -510,7 +586,11 @@ function viewInterp(el) {
     if (!arr.length) continue;
     per[r.k] = arr;
     const s = meanCI(arr);
-    layers.push({ band: true, x: xs, lo: s.lo, hi: s.hi, c: col(r.k) }, { line: true, x: xs, y: s.m, c: col(r.k), w: 1.8 });
+    if (INT.renorm) {   // as Fucci_Tools: rescale the mean to 0–1 after averaging (the CI scales with it)
+      const lo = Math.min(...s.m), d = Math.max(...s.m) - lo || 1;
+      for (const a of [s.m, s.lo, s.hi]) for (let i = 0; i < a.length; i++) a[i] = (a[i] - lo) / d;
+    }
+    layers.push({ band: true, x: xs, lo: s.lo, hi: s.hi, c: col(r.k) }, { line: true, x: xs, y: s.m, c: col(r.k), w: 1.8, dash: r.k === 'cilia' ? '5 3' : undefined });
     legend.push([col(r.k), r.name]);
     xs.forEach(i => meanRows[i].push(s.m[i], s.hi[i] - s.m[i]));
   }
@@ -525,27 +605,33 @@ function viewInterp(el) {
   CSV.interpMean = { name: 'Interpolated_Mean_CI.csv',
     text: toCSV(['Int_Time', ...Object.keys(per).flatMap(k2 => [ROLES.find(r => r.k === k2).name + '_mean', ROLES.find(r => r.k === k2).name + '_CI95']), 'Speed_mean', 'Speed_CI95'], meanRows) };
   let ymax = 1.02;
-  if (!S.norm) { ymax = 0; for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite)); ymax *= 1.05; }
+  if (INT.renorm) for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite) .map(v => v * 1.02));
+  if (!S.norm && !INT.renorm) { ymax = 0; for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite)); ymax *= 1.05; }
   const sMax = Math.max(1e-9, ...ss.hi.filter(Number.isFinite)) * 1.08;
   el.innerHTML =
     card('Interpolated plot', `mean ± 95% CI of ${use.length} tracks, each resampled to 100 points`, csvTool('interp', 'Per-track CSV') + csvTool('interpMean', 'Mean CSV') + figTools('pInterp', 'Interpolated_Plot'),
-      svgPlot({ id: 'pInterp', w: 820, h: 340, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: ymax, label: S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
-    card('Speed through the cycle', 'frame-to-frame speed, mean ± 95% CI', figTools('pSpeed', 'Interpolated_Speed'),
+      `<div class="ctlrow"><label><input type="checkbox" id="iRenorm" ${INT.renorm ? 'checked' : ''}> normalise the mean 0–1 after averaging</label>
+       <label><input type="checkbox" id="iSpeed" ${INT.speed ? 'checked' : ''}> show speed</label></div>` +
+      svgPlot({ id: 'pInterp', w: 820, h: 340, x: { min: 0, max: 99, label: 'Time (% of track)' },
+        y: { min: Math.min(0, ...layers.filter(L => L.lo).flatMap(L => L.lo.filter(Number.isFinite))), max: ymax, label: INT.renorm || S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
+    (!INT.speed ? '' : card('Speed through the cycle', 'frame-to-frame speed, mean ± 95% CI', figTools('pSpeed', 'Interpolated_Speed'),
       svgPlot({ id: 'pSpeed', w: 820, h: 240, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: sMax, label: 'Speed (µm/h)' },
-        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] }));
+        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] })));
+  $('iRenorm').onchange = e => { INT.renorm = e.target.checked; dirty.add('interp'); render(); };
+  $('iSpeed').onchange = e => { INT.speed = e.target.checked; dirty.add('interp'); render(); };
 }
 
 /* ---------------- view: phase lengths ---------------- */
 function phaseStats() {
   const dtH = S.dt / 60, use = sel.filter(t => t.calls);
   return use.map(t => {
-    // a daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue frame
-    const s0 = t.calls.findIndex(c => c === 'R' || c === 'B');
+    const s0 = t.s0, on = t.on;   // cycle start (first red/blue frame) and G1/S (first green after it): see processTrack
     const cnt = { B: 0, R: 0, Y: 0, G: 0 };
     if (s0 >= 0) for (let i = s0; i < t.n; i++) cnt[t.calls[i]]++;
-    let on = -1;   // green onset = G1/S: the first yellow or green frame after the cycle starts
-    if (s0 >= 0) for (let i = s0 + 1; i < t.n; i++) if (t.calls[i] === 'Y' || t.calls[i] === 'G') { on = i; break; }
-    return { t, h: Object.fromEntries(Object.entries(cnt).map(([c, v]) => [c, v * dtH])), carry: s0 < 0 ? NaN : s0 * dtH,
+    // cilium: time present, and when it first appears as a % of the track
+    const L = S.ch.cilia && t.ch[S.ch.cilia], c0 = L ? L.findIndex(v => v > 0) : -1;
+    const cil = L ? { h: L.filter(v => v > 0).length * dtH, on: c0 < 0 ? NaN : 100 * c0 / (t.n - 1), len: c0 < 0 ? NaN : mean(L.filter(v => v > 0)) * S.cal } : null;
+    return { cil, t, h: Object.fromEntries(Object.entries(cnt).map(([c, v]) => [c, v * dtH])), carry: s0 < 0 ? NaN : s0 * dtH,
       onset: on < 0 ? NaN : (on - s0) * dtH, post: on < 0 ? NaN : (t.n - on) * dtH, total: t.dur };
   });
 }
@@ -558,12 +644,17 @@ function viewPhases(el) {
     { nm: 'G1 (to green onset)', c: col('red'), v: st.map(s => s.onset).filter(Number.isFinite) },
     { nm: 'S/G2/M (from onset)', c: col('green'), v: st.map(s => s.post).filter(Number.isFinite) },
     { nm: 'Track length', c: col('fg'), v: st.map(s => s.total) }];
-  const summary = `<table class="tbl"><thead><tr><th>Phase</th><th>mean (h)</th><th>SD</th><th>median</th><th>min</th><th>max</th><th>n</th></tr></thead><tbody>${cats.map(k =>
+  const cilSt = st.filter(s => s.cil);
+  const cilRows = cilSt.length ? [
+    { nm: 'Cilium present (h)', c: col('cilia'), v: cilSt.map(s => s.cil.h) },
+    { nm: 'Cilium appears (% of track)', c: col('cilia'), v: cilSt.map(s => s.cil.on).filter(Number.isFinite) },
+    { nm: 'Cilium length (µm)', c: col('cilia'), v: cilSt.map(s => s.cil.len).filter(Number.isFinite) }].filter(k => k.v.length) : [];
+  const summary = `<table class="tbl"><thead><tr><th>Phase (h unless stated)</th><th>mean</th><th>SD</th><th>median</th><th>min</th><th>max</th><th>n</th></tr></thead><tbody>${[...cats, ...cilRows].map(k =>
     `<tr><td><span class="dot" style="background:${k.c};width:8px;height:8px"></span> ${esc(k.nm)}</td><td>${fx(mean(k.v))}</td><td>${fx(sd(k.v))}</td><td>${fx(median(k.v))}</td><td>${fx(Math.min(...k.v))}</td><td>${fx(Math.max(...k.v))}</td><td>${k.v.length}</td></tr>`).join('')}</tbody></table>`;
   CSV.phaseSum = { name: 'Phase_length_summary.csv', text: toCSV(['Phase', 'Mean_h', 'SD_h', 'Median_h', 'Min_h', 'Max_h', 'n'],
-    cats.map(k => [k.nm, mean(k.v), sd(k.v), median(k.v), Math.min(...k.v), Math.max(...k.v), k.v.length])) };
-  CSV.phaseTracks = { name: 'Phase_lengths_per_track.csv', text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frames', ...ph.map(p => p[1] + '_h'), 'G1_to_onset_h', 'SG2M_from_onset_h', 'Leading_carryover_h', 'Track_h'],
-    st.map(s => [s.t.image, s.t.name, s.t.mother, s.t.parent && s.t.children.length ? 1 : 0, s.t.n, ...ph.map(([c]) => s.h[c]), s.onset, s.post, s.carry, s.total])) };
+    [...cats, ...cilRows].map(k => [k.nm, mean(k.v), sd(k.v), median(k.v), Math.min(...k.v), Math.max(...k.v), k.v.length])) };
+  CSV.phaseTracks = { name: 'Phase_lengths_per_track.csv', text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frames', ...ph.map(p => p[1] + '_h'), 'G1_to_onset_h', 'SG2M_from_onset_h', 'Leading_carryover_h', 'Track_h', 'Cilium_present_h', 'Cilium_onset_pct', 'Cilium_mean_length_um'],
+    st.map(s => [s.t.image, s.t.name, s.t.mother, s.t.complete ? 1 : 0, s.t.n, ...ph.map(([c]) => s.h[c]), s.onset, s.post, s.carry, s.total, s.cil ? s.cil.h : NaN, s.cil ? s.cil.on : NaN, s.cil ? s.cil.len : NaN])) };
   // strip plot: one column per category, points jittered, mean ± SD
   const layers = [];
   let ymax = 0;
@@ -589,7 +680,7 @@ function viewPhases(el) {
   el.innerHTML =
     card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG} · ${S.smoothC} passes`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Calls per frame', callKey(), figTools('pRaster', 'Phase_calls'), raster) +
-    card('Per track', S.complete ? 'complete cycles only' : 'durations are only cycle phases for tracks followed from division to division', csvTool('phaseTracks'), perTrack);
+    card('Per track', S.complete ? 'complete cycles only (✓ on the traces)' : 'durations are only cycle phases for complete cycles: tick Complete cycles only', csvTool('phaseTracks'), perTrack);
 }
 
 /* ---------------- view: migration & MSD ---------------- */
@@ -613,10 +704,16 @@ function viewMotion(el) {
   const use = sel.filter(t => t.n >= 2);
   if (!use.length) { el.innerHTML = '<div class="panel empty">No tracks selected.</div>'; return; }
   const msd = ensembleMSD(use).filter(r => r.n >= M.minPairs);
-  // fit region: from the start lag to the last lag before the MSD first decreases (as the R script), or a fixed end
-  let fitRows = msd.filter(r => r.u >= M.start);
-  if (M.auto) { const k = fitRows.findIndex((r, i) => i > 0 && r.msd < fitRows[i - 1].msd); if (k > 0) fitRows = fitRows.slice(0, k); }
-  else fitRows = fitRows.filter(r => r.u <= M.end);
+  // fit region, as Ensemble_Diffusion_Analysis.ijm: from the start lag (2), keeping each lag while its MSD is greater
+  // than the one before (lag 2 is compared with lag 1), and stopping at the first that is not; or up to a fixed lag
+  let fitRows = [];
+  if (M.auto) {
+    for (let k = 0; k < msd.length; k++) {
+      if (msd[k].u < M.start) continue;
+      if (k > 0 && msd[k].msd <= msd[k - 1].msd) break;
+      fitRows.push(msd[k]);
+    }
+  } else fitRows = msd.filter(r => r.u >= M.start && r.u <= M.end);
   let fit = null, alpha = NaN, alphaFit = null;
   if (fitRows.length >= 2) {
     fit = linfit(fitRows.map(r => r.tau), fitRows.map(r => r.msd));
@@ -673,7 +770,7 @@ function viewMotion(el) {
   ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
   const ctl = `<div class="ctlrow">
     <label>Fit from lag <input type="number" id="mStart" min="1" step="1" value="${M.start}"></label>
-    <label><input type="checkbox" id="mAuto" ${M.auto ? 'checked' : ''}> to first decrease</label>
+    <label><input type="checkbox" id="mAuto" ${M.auto ? 'checked' : ''}> while increasing (as the macro)</label>
     <label>or to lag <input type="number" id="mEnd" min="2" step="1" value="${M.end}" ${M.auto ? 'disabled' : ''}></label>
     <label>Min. pairs per lag <input type="number" id="mPairs" min="1" step="1" value="${M.minPairs}"></label></div>`;
   el.innerHTML =
@@ -701,11 +798,11 @@ function viewLineage(el) {
   const dtH = S.dt / 60;
   const images = [...new Set(tracks.map(t => t.image))];
   // cycle-length statistics for complete cycles
-  const comp = tracks.filter(t => t.parent && t.children.length);
+  const comp = tracks.filter(t => t.complete);
   const sis = [], md = [];
   for (const t of comp) {
-    if (t.name.endsWith('a')) { const b = byKey.get(t.image + '\u0001' + t.name.slice(0, -1) + 'b'); if (b && b.parent && b.children.length) sis.push([t.dur, b.dur]); }
-    if (t.parent.parent && t.parent.children.length) md.push([t.parent.dur, t.dur]);
+    if (t.name.endsWith('a')) { const b = byKey.get(t.image + '\u0001' + t.name.slice(0, -1) + 'b'); if (b && b.complete) sis.push([t.dur, b.dur]); }
+    if (t.parent && t.parent.complete) md.push([t.parent.dur, t.dur]);
   }
   const cyc = comp.map(t => t.dur);
   const res = [['Complete cycles', comp.length], ['Cycle length', comp.length ? `${fx(mean(cyc))} <small>± ${fx(sd(cyc))} h</small>` : '–'],
@@ -715,7 +812,7 @@ function viewLineage(el) {
     .map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   CSV.cycles = { name: 'Cycle_lengths.csv', text: toCSV(['Image_ID', 'Track', 'Generation', 'Cycle_h', 'Sister', 'Sister_cycle_h', 'Mother_cycle_h'],
     comp.map(t => { const s = byKey.get(t.image + '\u0001' + t.name.slice(0, -1) + (t.name.endsWith('a') ? 'b' : 'a'));
-      return [t.image, t.name, t.name.replace(/^\d+/, '').length, t.dur, s ? s.name : '', s && s.parent && s.children.length ? s.dur : NaN, t.parent.parent ? t.parent.dur : NaN]; })) };
+      return [t.image, t.name, t.name.replace(/^\d+/, '').length, t.dur, s ? s.name : '', s && s.complete ? s.dur : NaN, t.parent && t.parent.complete ? t.parent.dur : NaN]; })) };
 
   const colourAt = (t, i) => {
     if (LIN.colour === 'calls') return t.calls ? col(CALL_COL[t.calls[i]]) : col('grey');

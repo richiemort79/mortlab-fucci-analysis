@@ -16,13 +16,13 @@ Every plot can be saved as SVG or PNG, and every table as CSV.
 
 Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University.
 
-![The interpolated cell cycle of 160 simulated Fucci2a cells, with the mean speed through the cycle below](docs/screenshot.png)
+![The interpolated cell cycle of 15 tracked Arl13b-Fucci2a cells: hCdt1 (red), hGem (green) and cilia length (dashed)](docs/screenshot.png)
 
 ## What it does
 | Tab | What you get |
 |---|---|
-| **Intensity traces** | One plot per track: each channel smoothed and normalised 0–1 as in Fucci_Tools, with a strip showing the phase call at every frame. Click a plot to enlarge it. |
-| **Interpolated cycle** | Each track is resampled to 100 points (% of the track), then the tracks are averaged, giving a mean ± 95% CI per channel. Speed through the cycle is plotted below. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
+| **Intensity traces** | One plot per track: each channel smoothed and normalised 0–1 as in Fucci_Tools, with a strip showing the phase call at every frame. For smoother curves, each track can instead be fitted to the mean cycle, time-warped to its own G1/S. Click a plot to enlarge it. |
+| **Interpolated cycle** | Each track is resampled to 100 points (% of the track), then the tracks are averaged and the mean rescaled to 0–1, giving a mean ± 95% CI per channel. Arl13b data shows the cilia length; other reporters show the blue channel (histone or p27 markers). Speed through the cycle is optional. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
 | **Phase lengths** | Calls each frame red, yellow, green or blue from thresholds on the smoothed red and green channels (as `fucci_call_plot.ijm`), then sums the time in each phase per track. Shows a summary table, a strip plot and a calls-per-frame raster. |
 | **Migration & MSD** | Time-ensemble MSD (Charsooghi et al. 2011, as the lab's `Ensemble_Diffusion_Analysis` macro and R script). The fit starts at lag 2 and is trimmed where the MSD first decreases. *D* = slope / 4 with an intercept; α comes from the log–log slope. Also shows pair counts, origin-zeroed tracks coloured by phase, and per-track speed and straightness. |
 | **Lineage trees** | One tree per founder against time, each cell coloured frame by frame by its phase call or by its channel mix. Also gives cycle lengths of complete cycles and sister–sister and mother–daughter correlations. |
@@ -37,12 +37,14 @@ The Fucci_Tools results table: one row per cell per frame.
 - **File types:** comma- or tab-separated (`.csv`, or ImageJ's `.xls`/`.txt`). Extra columns, such as the cilia measurements, are ignored. You can load several files at once.
 - **Track names:** a founder `1` divides into `1a` and `1b`. The simulator carries on to `1aa`, `1ab`, and so on. A track's parent is its name minus the last letter.
 - **Channels:** the column for each colour is set as in the Fucci_Tools profile. The default, `12304`, is Ch1 cyan, Ch2 green, Ch3 red and Ch4 brightfield.
+- **Cilia:** the Fucci_Tools `Length` column (cilia length in pixels) is read and plotted for Arl13b data.
+- **Complete cycles:** tracks followed from one division to the next. Where lineages are recorded past the daughters (as in the simulator), that means a track with both a mother and daughters. In a Fucci_Tools table, a daughter counts if Geminin is at its late-cycle peak in its last four frames, because the mitosis click can be a frame early or late.
 - **Minimal input:** a Manual Tracking table (`Track, Slice, X, Y`) is enough for the MSD tab.
 - **Calibration:** set the time step and pixel size in the left panel. Simulator exports (`FucciSim_<reporter>_<interval>min`) set these, and the reporter, automatically.
 
 Two examples are included in [`examples/`](examples) and load from buttons on the page:
 - Arl13b-Fucci2a cells tracked with Fucci_Tools (20 min frames, 0.42 µm/px).
-- 72 h of Fucci2a cells from the simulator (20 founders, 380 tracks).
+- 72 h of Arl13b-Fucci2a cells from the simulator (20 founders, 388 tracks), with cilia lengths.
 
 ## Links
 `?example=tracked` or `?example=sim` loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:
@@ -61,3 +63,6 @@ If you use this in published work, please cite the method papers below and link 
 - Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate mean square displacement. *Comput Phys Commun* 182: 1578–1583.
 - Ford MJ, Yeyati PL, Mali GR, *et al.*, Mill P, Mort RL (2018). A cell/cilia cycle biosensor for single-cell kinetics reveals persistence of cilia after G1/S transition is a general property in cells and mice. *Dev Cell* 47: 509–523. [doi:10.1016/j.devcel.2018.10.027](https://doi.org/10.1016/j.devcel.2018.10.027)
 - Riddell J, Noureen SR, Sedda L, *et al.*, Yates CA, Mort RL, Headon DJ (2023). Rapid mechanosensitive migration and dispersal of newly divided mesenchymal cells aid their recruitment into dermal condensates. *PLoS Biol* 21: e3002316. [doi:10.1371/journal.pbio.3002316](https://doi.org/10.1371/journal.pbio.3002316)
+
+## Licence
+MIT. See [LICENSE](LICENSE).
