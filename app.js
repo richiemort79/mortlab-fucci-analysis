@@ -213,7 +213,7 @@ function buildChannelMap() {
 function readSettings() {
   const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
   S = {
-    dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value, scheme: SCHEME[$('preset').value] || 'sa', thrQ: num('thrQ', 0.5),
+    dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value, scheme: SCHEME[$('preset').value] || 'sa', thrQ: num('thrQ', 0.75), qTop: num('qTop', NaN),
     useM: $('useM').checked, useD: $('useD').checked, complete: $('complete').checked, minLen: Math.max(2, num('minLen', 5)),
     smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('norm').checked, smoothMode: $('smoothMode').value,
     smoothC: Math.max(0, Math.round(num('smoothC', 10))), thrR: num('thrR', 0.2), thrG: num('thrG', 0.2),
@@ -296,8 +296,10 @@ function processTrack(tr) {
 // red > θR and green > θG → yellow; red only → red; green only → green; neither → blue (on 0–1 traces)
 // with Qucci, p27K⁻ above its threshold (on the dataset-wide 0–1 scale, see qucciQ) calls G0 whatever red and green show
 const callFrames = (R, G, Q) => R.map((r, i) => Q && Q[i] > S.thrQ ? 'W' : r > S.thrR ? (G[i] > S.thrG ? 'Y' : 'R') : (G[i] > S.thrG ? 'G' : 'B'));
-// Qucci G0 signal: p27K⁻ (the cyan channel) smoothed like the calls but scaled over the whole dataset (1st to 99th
-// percentile) rather than per track, so a cycling cell's small mid-G1 p27 peak stays low and only G0 cells are high
+// Qucci G0 signal: p27K⁻ (the cyan channel), smoothed like the plotted traces (lightly: heavy smoothing smears G0 entry
+// and exit) and scaled over the whole dataset rather than per track, so a cycling cell's mid-G1 p27 peak stays below
+// G0. The top of the scale is the G0 level if one is given (raw intensity of a quiescent nucleus), otherwise the 99th
+// percentile: that is only right if some cells are quiescent, or the mid-G1 peaks set the top and are called G0
 let qRange = null;
 function qucciRange() {
   qRange = null;
@@ -306,13 +308,14 @@ function qucciRange() {
   const v = tracks.flatMap(t => t.ch[c] || []).filter(Number.isFinite).sort((a, b) => a - b);
   if (v.length < 2) return;
   const lo = v[Math.floor(0.01 * (v.length - 1))], hi = v[Math.floor(0.99 * (v.length - 1))];
-  if (hi > lo) qRange = [lo, hi];
+  const top = S.qTop > lo ? S.qTop : hi;
+  if (top > lo) qRange = [lo, top, S.qTop > lo];
 }
 function qucciQ(tr) {
   const c = S.ch.cyan;
   if (!qRange || !tr.ch[c]) return null;
   const q = tr.ch[c].slice();
-  for (let p = 0; p < S.smoothC; p++) smooth(q);
+  for (let p = 0; p < S.smoothP; p++) smooth(q);
   return q.map(v => (v - qRange[0]) / (qRange[1] - qRange[0]));
 }
 // A daughter often starts green with Geminin left over from her mother: the cycle starts at the first red or blue
@@ -836,7 +839,7 @@ function viewPhases(el) {
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? ', p27K⁻ ' + S.thrQ : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button><button type="button" class="mini" data-export="mdf" title="MTrackJ data file: overlay the calls on the movie in ImageJ">MTrackJ</button>` + figTools('pRaster', 'Phase_calls'), raster) +

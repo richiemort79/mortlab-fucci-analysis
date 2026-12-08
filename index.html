@@ -82,7 +82,9 @@
           <div class="ctl"><label for="smoothC">Smoothing passes (calls)</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
           <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
           <div class="ctl"><label for="thrG">Green threshold</label><input type="number" id="thrG" min="0" max="1" step="0.05" value="0.2"></div>
-          <div class="ctl" id="qCtl" hidden><label for="thrQ">p27K⁻ threshold (G0)</label><input type="number" id="thrQ" min="0" max="1" step="0.05" value="0.5"></div>
+          <div id="qCtl" hidden><div class="ctl"><label for="thrQ">p27K⁻ threshold (G0)</label><input type="number" id="thrQ" min="0" max="1" step="0.05" value="0.75"></div>
+          <div class="ctl"><label for="qTop">p27K⁻ G0 level</label><input type="number" id="qTop" min="0" step="any" placeholder="auto"></div>
+          <p class="hint">Raw p27K⁻ intensity of a quiescent nucleus (e.g. from a confluent control). Blank: the brightest 1% of the data, which is only right if some cells are in G0.</p></div>
           <div class="ctl"><label for="theme">Plot background</label><select id="theme"><option value="dark">Dark</option><option value="light">White</option></select></div>
         </fieldset>
       </aside>
@@ -159,9 +161,11 @@
             <p>With Fucci2a / Fucci(SA), red is G1, yellow the G1/S transition and green S/G2/M; blue frames are the dim early G1 after division.
             With Fucci(CA), hCdt1 is degraded through S, so green alone is S and yellow is G2/M. The reporter list matches the simulator: H2B-Fucci(SA) and Arl13b-Fucci2a are called as Fucci(SA), and
             H1.0-Fucci(CA) as Fucci(CA), since their third channel does not change the calls. Qucci adds G0 (<span style="color:#ebebeb">white</span>):
-            p27K⁻-Cerulean (the cyan channel) is high in quiescent cells, which also hold hCdt1. The cyan channel is smoothed like the calls but scaled
-            from 0 to 1 over the whole dataset (1st to 99th percentile) rather than per track, so the small p27 peak of cycling cells in mid-G1 stays
-            low; frames above the p27K⁻ threshold (0.5 by default) are called G0 whatever red and green show. On a simulated Qucci culture grown to
+            p27K⁻-Cerulean (the cyan channel) is high in quiescent cells, which also hold hCdt1. The cyan channel is smoothed lightly (as the plotted traces) and scaled
+            from 0 to 1 over the whole dataset rather than per track, so the p27 peak of cycling cells in mid-G1 stays below G0. The top of the scale is
+            the <b>p27K⁻ G0 level</b> if you give one (the raw intensity of a quiescent nucleus, e.g. from a confluent control), otherwise the
+            99th percentile of the data. The automatic scale is only right if some cells are quiescent: without them the mid-G1 peaks set the top
+            and are called G0; frames above the p27K⁻ threshold (0.75 by default, midway between the simulator's mid-G1 peak of 0.5 and G0 at 1) are called G0 whatever red and green show. On a simulated Qucci culture grown to
             confluence this agrees with the true G0 state in 99% of cell-frames. The time in each call is summed per track
             (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
