@@ -51,12 +51,12 @@ The simulated sets were exported at 20 min frames with 5% noise; the reporter is
 
 | File | Reporter | Run |
 |---|---|---|
-| `FucciSim_sa_20min_Results.csv` | Fucci(SA) / Fucci2a | 72 h, 8 founders, 150 tracks |
-| `FucciSim_h2bsa_20min_Results.csv` | H2B-Fucci(SA) | 72 h, 8 founders, 160 tracks |
-| `FucciSim_ca_20min_Results.csv` | Fucci(CA) | 72 h, 8 founders, 130 tracks |
-| `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 8 founders, 140 tracks |
-| `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 4 founders, 252 tracks; grown to confluence, so cells enter G0 |
-| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 8 founders, 162 tracks, with cilia lengths |
+| `FucciSim_sa_20min_Results.csv` | Fucci(SA) / Fucci2a | 72 h, 4 founders, 82 tracks |
+| `FucciSim_h2bsa_20min_Results.csv` | H2B-Fucci(SA) | 72 h, 4 founders, 60 tracks |
+| `FucciSim_ca_20min_Results.csv` | Fucci(CA) | 72 h, 4 founders, 60 tracks |
+| `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 4 founders, 82 tracks |
+| `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 2 founders, 106 tracks; grown to confluence, so cells enter G0 |
+| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 4 founders, 78 tracks, with cilia lengths |
 
 ## Links
 `?example=tracked`, or a reporter (`sa`, `h2bsa`, `ca`, `h1ca`, `qucci`, `arl`) for the simulated sets, loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:
