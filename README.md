@@ -60,7 +60,7 @@ If you use this in published work, please cite the method papers below and link 
 [GitHub issues](https://github.com/richiemort79/mortlab-fucci-analysis/issues).
 
 ## References
-- Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate mean square displacement. *Comput Phys Commun* 182: 1578–1583.
+- Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate translational and rotational diffusion coefficients of a single particle. *Comput Phys Commun* 182: 400–408. [doi:10.1016/j.cpc.2010.09.017](https://doi.org/10.1016/j.cpc.2010.09.017)
 - Ford MJ, Yeyati PL, Mali GR, *et al.*, Mill P, Mort RL (2018). A cell/cilia cycle biosensor for single-cell kinetics reveals persistence of cilia after G1/S transition is a general property in cells and mice. *Dev Cell* 47: 509–523. [doi:10.1016/j.devcel.2018.10.027](https://doi.org/10.1016/j.devcel.2018.10.027)
 - Riddell J, Noureen SR, Sedda L, *et al.*, Yates CA, Mort RL, Headon DJ (2023). Rapid mechanosensitive migration and dispersal of newly divided mesenchymal cells aid their recruitment into dermal condensates. *PLoS Biol* 21: e3002316. [doi:10.1371/journal.pbio.3002316](https://doi.org/10.1371/journal.pbio.3002316)
 
