@@ -921,7 +921,7 @@ function viewMotion(el) {
   const taus = msd.map(r => r.tau), vals = msd.map(r => r.msd);
   const fitLine = fit ? { line: true, x: [0, fitRows[fitRows.length - 1].tau * 1.15], y: [fit.icpt, fit.icpt + fit.slope * fitRows[fitRows.length - 1].tau * 1.15], c: col('fit'), dash: '6 4', w: 1.6 } : null;
   const msdMax = Math.max(...vals) * 1.05;
-  const pLin = svgPlot({ id: 'pMSD', w: 420, h: 280, x: { min: 0, max: Math.max(...taus), label: 'Time lag τ (min)' }, y: { min: 0, max: msdMax, label: 'MSD (µm²)' },
+  const pLin = svgPlot({ id: 'pMSD', w: 420, h: 280, x: { min: 0, max: Math.max(...taus), label: 'Time window τ (min)' }, y: { min: 0, max: msdMax, label: 'MSD (µm²)' },
     layers: [{ line: true, x: taus, y: vals, c: col('grey'), w: 1 }, { pts: true, x: taus, y: vals, c: col('grey'), r: 1.6 },
       { line: true, x: fitRows.map(r => r.tau), y: fitRows.map(r => r.msd), c: col('accent'), w: 2.2 }, ...(fitLine ? [fitLine] : [])],
     note: fit ? `D = ${fsig(D)} µm²/min\nR² = ${fx(fit.r2, 3)}` : '' });
@@ -929,10 +929,10 @@ function viewMotion(el) {
   const lx = pos.map(r => r.tau), ly = pos.map(r => r.msd);
   const lmin = Math.min(...ly), lmax = Math.max(...ly);
   const aLine = alphaFit ? { line: true, x: [lx[0], lx[lx.length - 1]], y: [Math.exp(alphaFit.icpt) * lx[0] ** alpha, Math.exp(alphaFit.icpt) * lx[lx.length - 1] ** alpha], c: col('fit'), dash: '6 4', w: 1.6 } : null;
-  const pLog = svgPlot({ id: 'pMSDlog', w: 420, h: 280, x: { min: lx[0], max: lx[lx.length - 1], log: true, label: 'Time lag τ (min)' }, y: { min: lmin / 1.2, max: lmax * 1.2, log: true, label: 'MSD (µm²)' },
+  const pLog = svgPlot({ id: 'pMSDlog', w: 420, h: 280, x: { min: lx[0], max: lx[lx.length - 1], log: true, label: 'Time window τ (min)' }, y: { min: lmin / 1.2, max: lmax * 1.2, log: true, label: 'MSD (µm²)' },
     layers: [{ pts: true, x: lx, y: ly, c: col('grey'), r: 1.6 }, { pts: true, x: fitRows.map(r => r.tau), y: fitRows.map(r => r.msd), c: col('accent'), r: 2.2 }, ...(aLine ? [aLine] : [])],
     note: Number.isFinite(alpha) ? `α = ${fx(alpha, 3)}` : '' });
-  const pPairs = svgPlot({ id: 'pPairs', w: 420, h: 240, x: { min: 0, max: Math.max(...taus), label: 'Time lag τ (min)' }, y: { min: 0, max: Math.max(...msd.map(r => r.n)) * 1.05, label: 'Pairs' },
+  const pPairs = svgPlot({ id: 'pPairs', w: 420, h: 240, x: { min: 0, max: Math.max(...taus), label: 'Time window τ (min)' }, y: { min: 0, max: Math.max(...msd.map(r => r.n)) * 1.05, label: 'Pairs' },
     layers: [{ line: true, x: taus, y: msd.map(r => r.n), c: col('grey'), w: 1.2 },
       ...(fitRows.length ? [{ segs: [[fitRows[fitRows.length - 1].tau, 0, fitRows[fitRows.length - 1].tau, 1e12, col('fit')]], w: 1 }] : [])] });
   // xy-zeroed tracks
@@ -948,25 +948,25 @@ function viewMotion(el) {
   const res = [
     ['D (MSD = 4Dτ + b)', `${fsig(D)} <small>µm²/min</small>`], ['', `${fsig(D * 60)} <small>µm²/h</small>`], ['', `${fsig(D / 60)} <small>µm²/s</small>`],
     ['Slope', `${fsig(fit ? fit.slope : NaN)} <small>µm²/min</small>`], ['Intercept b', `${fsig(fit ? fit.icpt : NaN)} <small>µm²</small>`], ['R²', fx(fit ? fit.r2 : NaN, 4)],
-    ['Anomalous exponent α', fx(alpha, 3)], ['Fit region', fitRows.length ? `lags ${fitRows[0].u}–${fitRows[fitRows.length - 1].u} <small>(${fsig(fitRows[0].tau)}–${fsig(fitRows[fitRows.length - 1].tau)} min)</small>` : '–'],
+    ['Anomalous exponent α', fx(alpha, 3)], ['Fit region', fitRows.length ? `${fitRows[0].u}–${fitRows[fitRows.length - 1].u} frames <small>(${fsig(fitRows[0].tau)}–${fsig(fitRows[fitRows.length - 1].tau)} min)</small>` : '–'],
     ['Tracks', `${use.length}`], ['Mean speed', `${fx(mean(sp), 1)} <small>± ${fx(sd(sp), 1)} µm/h</small>`], ['Straightness', `${fx(mean(sp.length ? stv : [NaN]), 2)} <small>± ${fx(sd(stv), 2)}</small>`],
     ['Hurst exponent (ensemble)', `${fx(alpha / 2, 3)} <small>= α / 2</small>`],
     ['Hurst exponent (per track)', (() => { const h = per.map(p => p.H).filter(Number.isFinite); return h.length ? `${fx(mean(h), 2)} <small>± ${fx(sd(h), 2)} (${h.length} tracks)</small>` : '–'; })()],
   ].map(([k, v]) => `<div><div class="k">${k || '&nbsp;'}</div><div class="v">${v}</div></div>`).join('');
   const ctl = `<div class="ctlrow">
-    <label>Fit from lag <input type="number" id="mStart" min="1" step="1" value="${M.start}"></label>
+    <label>Fit from time window (frames) <input type="number" id="mStart" min="1" step="1" value="${M.start}"></label>
     <label><input type="checkbox" id="mAuto" ${M.auto ? 'checked' : ''}> while increasing (as the macro)</label>
-    <label>or to lag <input type="number" id="mEnd" min="2" step="1" value="${M.end}" ${M.auto ? 'disabled' : ''}></label>
-    <label>Min. pairs per lag <input type="number" id="mPairs" min="1" step="1" value="${M.minPairs}"></label></div>`;
+    <label>or to <input type="number" id="mEnd" min="2" step="1" value="${M.end}" ${M.auto ? 'disabled' : ''}></label>
+    <label>Min. pairs per window <input type="number" id="mPairs" min="1" step="1" value="${M.minPairs}"></label></div>`;
   el.innerHTML =
     card('Time-ensemble MSD', `${use.length} tracks · Δt ${S.dt} min · ${S.cal} µm/px`, csvTool('msd', 'MSD CSV') + csvTool('msdSum', 'Summary CSV'), ctl + `<div class="results">${res}</div>`) +
     `<div class="grid2">` +
-    card('MSD', 'grey: all lags · blue: fit region · dashed: fit', figTools('pMSD', 'MSD'), pLin) +
+    card('MSD', 'grey: all time windows · blue: fit region · dashed: fit', figTools('pMSD', 'MSD'), pLin) +
     card('log–log MSD', 'slope = α', figTools('pMSDlog', 'MSD_loglog'), pLog) +
     card('Tracks, origin-zeroed', `<label style="font-weight:400"><select id="mCol" class="mini"><option value="calls">colour: phase call</option><option value="track">colour: track</option></select></label>`, figTools('pZero', 'Zeroed_tracks'), pZero) +
-    card('Pairs per lag', 'quality check; red line: end of fit', figTools('pPairs', 'MSD_pairs'), pPairs) +
+    card('Pairs per time window', 'red line: end of fit', figTools('pPairs', 'MSD_pairs'), pPairs) +
     `</div>` +
-    card('Per-track motility', 'D, α and H from each track’s own time-averaged MSD, lags from the fit start to a quarter of the track', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th>path (µm)</th><th>net (µm)</th><th>speed (µm/h)</th><th>straightness</th><th>D (µm²/min)</th><th>α</th><th>H</th></tr></thead><tbody>${per.map(p =>
+    card('Per-track motility', 'D, α and H from each track’s own time-averaged MSD, time windows from the fit start to a quarter of the track', csvTool('motility'), `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th><th>duration (h)</th><th>path (µm)</th><th>net (µm)</th><th>speed (µm/h)</th><th>straightness</th><th>D (µm²/min)</th><th>α</th><th>H</th></tr></thead><tbody>${per.map(p =>
       `<tr><td>${esc(p.t.name)}</td><td>${p.t.n}</td><td>${fx(p.T)}</td><td>${fx(p.path, 1)}</td><td>${fx(p.net, 1)}</td><td>${fx(p.speed, 1)}</td><td>${fx(p.straight, 3)}</td><td>${fsig(p.D, 3)}</td><td>${fx(p.alpha, 2)}</td><td>${fx(p.H, 2)}</td></tr>`).join('')}</tbody></table></div>`);
   $('mCol').value = M.colour;
   const re = () => { dirty.add('motion'); render(); };

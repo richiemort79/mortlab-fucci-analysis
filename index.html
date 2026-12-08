@@ -181,15 +181,18 @@
           <section>
             <h4>Mean squared displacement</h4>
             <p>The time-ensemble average of <a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">Charsooghi et al. (2011)</a>, as in the lab's <code>Ensemble_Diffusion_Analysis</code> macro and R script.
-            For each lag of <i>u</i> frames every pair of positions <i>u</i> frames apart in the same track contributes:</p>
+            The <b>time window</b> (the lag, τ) is how far apart in time two positions of the same cell are: a window of <i>u</i> frames is
+            <i>u</i> × the time step, so with 20 min frames a window of 2 frames is 40 min. For each window, every pair of positions that far apart
+            in each track is taken, the squared distance the cell moved between them is averaged over all the pairs, and that is the MSD for the window.
+            Short windows have many pairs; long windows only come from long tracks, so they have few pairs and are noisier.</p>
             <div class="eq">MSD(<i>u</i>Δ<i>t</i>) = (1/<i>N<sub>u</sub></i>) Σ<sub><i>k</i>,<i>i</i></sub> |<b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i> + <i>u</i>Δ<i>t</i>) − <b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i>)|²</div>
-            <p>As in the macro, the fit starts at lag 2 and keeps each lag while its MSD is larger than the one before (lag 2 is compared with lag 1),
-            stopping at the first that is not (or you can set the range). The R port differs slightly: it does not compare lag 2 with lag 1 and
-            stops only at a strict decrease. Lags are counted in frames, so a gap in a track is not treated as one step. The fit is a straight line
+            <p>As in the macro, the fit starts at a window of 2 frames and keeps adding windows while the MSD is larger than at the one before
+            (2 frames is compared with 1), stopping at the first that is not (or you can set the range). The R port differs slightly: it does not compare
+            2 frames with 1 and stops only at a strict decrease. Windows are counted in frames, so a gap in a track is not treated as one step. The fit is a straight line
             MSD = 4<i>D</i>τ + <i>b</i>, so <i>D</i> = slope / 4; <i>b</i> ≈ 4σ² absorbs localisation error. The anomalous exponent α is the slope
             of log MSD against log τ over the same range (α = 1 for a random walk; the simulator's fractional Brownian motion has α = 2<i>H</i>), so the Hurst exponent is <i>H</i> = α/2.
             <i>H</i> = 0.5 is a random walk, above 0.5 persistent and below 0.5 anti-persistent. The per-track table repeats the fit on each track's own
-            time-averaged MSD, from the fit start up to a quarter of the track length (at least three lags), giving <i>D</i>, α and <i>H</i> per cell.</p>
+            time-averaged MSD, from the fit start up to a quarter of the track length (at least three windows), giving <i>D</i>, α and <i>H</i> per cell.</p>
           </section>
           <section>
             <h4>Lineage trees</h4>
