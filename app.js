@@ -149,6 +149,9 @@ function autoSettings(files) {
   // with Arl13b data plot the measured cilia length rather than the Cerulean intensity; otherwise plot the blue
   // channel, where a histone or p27 marker would show
   $('pl-cyan').checked = !chansPresent.has(LEN);
+  // the simulator writes every Fucci_Tools column; for the two-colour reporters Ch1 is only camera background, which
+  // normalising per track would stretch into an apparent blue signal, so leave it unmapped
+  if (sim && ['sa', 'ca'].includes(sim[1].toLowerCase())) $('ch-cyan').value = 0;
   void files;
 }
 
