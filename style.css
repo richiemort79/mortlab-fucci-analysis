@@ -134,3 +134,7 @@ dialog#big::backdrop { background: rgba(0,0,0,.6); }
 
 .exlabel { display: block; margin: 10px 0 4px; font-size: 0.9em; }
 #example { width: 100%; box-sizing: border-box; padding: 3px 4px; }
+
+.simgo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 2px; }
+.simgo .subbtn { width: auto; text-decoration: none; display: inline-block; }
+.simgo .hint { margin: 0; }

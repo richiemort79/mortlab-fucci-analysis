@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fucci Analysis – The Mort Lab</title>
 <link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
-<!-- bump ?v= whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
-<link rel="stylesheet" href="style.css?v=202612081811">
+<!-- bump ?v=202612111251 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
+<link rel="stylesheet" href="style.css?v=202612111251">
 </head>
 <body>
 <header class="site-header">
@@ -106,6 +106,7 @@
           <button type="button" role="tab" data-v="phases">Phase lengths</button>
           <button type="button" role="tab" data-v="motion">Migration &amp; MSD</button>
           <button type="button" role="tab" data-v="lineage">Lineage trees</button>
+          <button type="button" role="tab" data-v="sim">Simulator settings</button>
         </div>
         <div id="views">
           <div class="view on" id="v-traces"></div>
@@ -113,6 +114,7 @@
           <div class="view" id="v-phases"></div>
           <div class="view" id="v-motion"></div>
           <div class="view" id="v-lineage"></div>
+          <div class="view" id="v-sim"></div>
         </div>
       </section>
     </div>
@@ -212,6 +214,32 @@
             <p>Each founder's descendants are drawn against time, one row per cell, coloured frame by frame with the phase call (or the
             normalised channels mixed as red, green and blue). Vertical lines join a mother's last frame to her daughters.</p>
           </section>
+          <section>
+            <h4>Simulator settings</h4>
+            <p>Estimates of the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a>'s settings from your tracks,
+            so a simulation can be tuned to your cells. <b>Open in the simulator</b> starts it with them, recording tracks, so you can
+            export its tracks and compare them here.</p>
+            <p>Phase durations are the mean time in each phase call over complete cycles. Fucci(SA)-type reporters show S and G2/M both
+            green, so that time is split in the simulator's default ratio (6.5 : 4). Fucci(CA) and Qucci show G1/S and S both green,
+            split 1.5 : 6.5.</p>
+            <p>The simulator moves cells so that the mean squared displacement (MSD) is 4D·τ<sup>2H</sup>, with τ in hours. The
+            motility coefficient D and the Hurst exponent H come from a log–log fit of the MSD pooled over all tracks, from 1 h to a
+            quarter of the median track: H is half the slope and D a quarter of the MSD at 1 h. This D is in µm²/h. It is not the D of
+            the Migration tab, which is a straight-line fit in µm²/min. Crowding slows cells, so D from a dense culture is lower than
+            the free motility the simulator uses, and H reads low too.</p>
+            <p>To correct for this, give the confluence while the cells were tracked (the % of the dish area covered by cells; the
+            simulator shows it as Confluence). The correction comes from the simulator itself: cells were held at confluences from 2%
+            to 82% with true D 10–200 µm²/h and H 0.5–0.9, tracked for 24 h and measured as here, and the page finds the free D and H
+            whose measurement matches yours. Tested on fresh runs at other values, it recovers D within 5% and H within 0.01.
+            At 50% confluence a free cell's D reads about 30–40% low, and at 80% about 50–70% low; faster cells are slowed less.
+            It assumes your cells crowd as the simulator's do, so treat it as a first estimate and check by simulating at your
+            density.</p>
+            <p>The fast migration after birth is how much further daughters move per frame in their first hour than 8–20 h after
+            birth (the extra speed), and how long that lasts. Measurement noise is the jitter of red and green between neighbouring
+            frames, as a % of each track's range; it is approximate.</p>
+            <p>On the simulator's own tracks, the estimates come back within about 10% of the settings used. The fast migration after
+            birth is within about 30%.</p>
+          </section>
         </div>
         <p class="ref">References: Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate translational and rotational
           diffusion coefficients of a single particle. <i>Comput Phys Commun</i> 182: 400–408.
@@ -245,6 +273,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612081811"></script>
+<script src="app.js?v=202612111251"></script>
 </body>
 </html>

@@ -195,6 +195,19 @@ const getText = url => new Promise((ok, fail) => {
   x.onerror = () => fail(new Error('blocked'));
   x.send();
 });
+// An example: read directly, or, when the page is opened from disk and the browser blocks that, from its script copy
+// (examples/…/name.js, made by tools/example_scripts.py), which a page on disk may still load
+async function getExample(path) {
+  try { return await getText(path); } catch (e) {
+    const name = path.split('/').pop();
+    if (!(window.EXAMPLES && EXAMPLES[name])) await new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = path.replace(/\.csv$/, '.js'); s.onload = ok; s.onerror = () => fail(e);
+      document.head.appendChild(s);
+    });
+    return EXAMPLES[name];
+  }
+}
 // Example data: 'tracked' (Fucci_Tools Arl13b-Fucci2a) or a simulator reporter key (examples/simulator/). Simulator files
 // set their reporter and frame interval from the Image_ID; the tracked set gets its Fucci_Tools profile here
 async function loadExample(which) {
@@ -203,10 +216,10 @@ async function loadExample(which) {
   const path = tracked ? 'examples/Arl13bCerulean-Fucci2a_Example_Results.csv' : `examples/simulator/FucciSim_${which}_20min_Results.csv`;
   $('example').value = tracked ? 'tracked' : which;
   try {
-    loadTexts([[path.split('/').pop(), await getText(path)]], true);
+    loadTexts([[path.split('/').pop(), await getExample(path)]], true);
     if (tracked) { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'arl'; update(); }   // from fucci_tools_profile.txt
   } catch (e) {
-    $('dataSummary').textContent = 'Could not load the example (' + e.message + '). If you opened the page from disk, serve the folder instead, e.g. python3 -m http.server.';
+    $('dataSummary').textContent = 'Could not load the example (' + e.message + ').';
   }
 }
 
@@ -439,7 +452,7 @@ function update() {
   if (dupNotes.length) $('dataSummary').innerHTML += `<div style="color:#ffb35c">Repeated frame dropped in ${dupNotes.slice(0, 6).map(esc).join(', ')}${dupNotes.length > 6 ? ` and ${dupNotes.length - 6} more` : ''}.</div>`;
   $('selSummary').textContent = tracks.length ? `${sel.length} tracks selected for traces, phases and migration.` : '';
   if (page * PAGE >= sel.length) page = 0;
-  for (const v of ['traces', 'interp', 'phases', 'motion', 'lineage']) dirty.add(v);
+  for (const v of ['traces', 'interp', 'phases', 'motion', 'lineage', 'sim']) dirty.add(v);
   render();
 }
 
@@ -448,7 +461,7 @@ function render() {
   dirty.delete(activeView);
   const el = $('v-' + activeView);
   if (!tracks.length) { el.innerHTML = `<div class="panel empty">Load a results table, or try one of the examples.</div>`; return; }
-  ({ traces: viewTraces, interp: viewInterp, phases: viewPhases, motion: viewMotion, lineage: viewLineage })[activeView](el);
+  ({ traces: viewTraces, interp: viewInterp, phases: viewPhases, motion: viewMotion, lineage: viewLineage, sim: viewSim })[activeView](el);
 }
 
 /* ---------------- statistics ---------------- */
@@ -1088,8 +1101,187 @@ $('tabs').addEventListener('click', e => {
 $('bigClose').addEventListener('click', () => $('big').close());
 $('big').addEventListener('click', e => { if (e.target === $('big')) $('big').close(); });
 update();
+
+// A table sent from the TrackMate lineage page ('Open in the analysis page'): that page opened this one and waits for
+// 'fucci-ready', then sends the table with its time step, pixel size, reporter and channels. Only the opener is listened to
+if (window.opener) {
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (e.source !== window.opener || !d || d.type !== 'fucci-table' || typeof d.csv !== 'string') return;
+    $('example').value = '';
+    loadTexts([[String(d.name || 'Lineage_Results.csv'), d.csv]], true);
+    if (d.dt > 0) $('dt').value = d.dt;
+    if (d.cal > 0) $('cal').value = d.cal;
+    if (d.preset in SCHEME) $('preset').value = d.preset;
+    for (const r of ROLES) {
+      const sel = $('ch-' + r.k);
+      if (sel && d.ch && [...sel.options].some(o => +o.value === d.ch[r.k])) sel.value = d.ch[r.k];
+      if (d.plot && r.k in d.plot) $('pl-' + r.k).checked = !!d.plot[r.k];
+    }
+    update();
+  });
+  try { window.opener.postMessage({ type: 'fucci-ready' }, '*'); } catch (e) { /* opener gone */ }
+}
 // ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl loads an example (sim = arl); ?tab=traces|interp|phases|motion|lineage opens a view
 const qs = new URLSearchParams(location.search);
 const qTab = qs.get('tab') && document.querySelector(`#tabs button[data-v="${qs.get('tab')}"]`);
 if (qTab) qTab.click();
 if (qs.get('example')) loadExample(qs.get('example'));
+
+/* ---------------- view: simulator settings ----------------
+   Estimates the Fucci simulator's settings from the loaded tracks, so a simulation can be tuned to the cells:
+   phase durations from the phase calls of complete cycles; the motility coefficient D and Hurst exponent H from the
+   pooled MSD, which in the simulator is 4D·τ^(2H) in 2D (τ in h); the post-division burst from how much further
+   daughters move per frame soon after birth than later; and the measurement noise from the frame-to-frame jitter. */
+const SIM_URL = 'https://richiemort79.github.io/mortlab-fucci-sim/';
+const SIM_DEF = { T0: 10, T1: 1.5, T2: 6.5, T3: 4, D: 25, hurst: 0.75, burstT: 3, burstV: 10, frameMin: 20, noise: 5 };
+const SIM_RANGE = { T0: [1, 40, 0.5], T1: [0.25, 10, 0.25], T2: [1, 30, 0.5], T3: [0.5, 20, 0.5], D: [0, 500, 5], hurst: [0.1, 0.95, 0.05],
+  burstT: [0, 8, 0.5], burstV: [0, 40, 1], frameMin: [5, 60, 5], noise: [0, 20, 1] };
+// Crowding. The simulator's D and H are a free cell's; neighbours slow it. CROWD holds what the analysis below measures
+// (apparent D as a fraction of the true D, and apparent H) for simulated cells held at each confluence (area covered by
+// cells) for 24 h, tracked at 20 min, at true D 10–200 µm²/h and H 0.5–0.9 (tools/crowding_calibration.js, 2 runs each).
+// Given the confluence, crowdCorrect finds the true D and H whose measurement matches the one made here.
+const CROWD = {"cover":[0.02,0.1,0.199,0.298,0.396,0.491,0.581,0.665,0.742,0.818],"D":[10,25,50,100,200],"H":[0.5,0.65,0.75,0.9],"ratio":[[[0.973,0.976,0.912,0.859,0.787,0.707,0.622,0.534,0.465,0.404],[0.991,0.953,0.898,0.836,0.763,0.691,0.614,0.562,0.522,0.493],[0.965,0.948,0.886,0.831,0.771,0.711,0.663,0.637,0.618,0.609],[0.982,0.945,0.902,0.856,0.816,0.799,0.776,0.77,0.779,0.79],[0.981,0.97,0.942,0.932,0.919,0.928,0.933,0.933,0.954,0.977]],[[0.997,0.976,0.888,0.821,0.74,0.655,0.566,0.478,0.407,0.336],[0.996,0.958,0.872,0.791,0.712,0.637,0.561,0.495,0.443,0.392],[1.0,0.936,0.871,0.792,0.718,0.643,0.583,0.53,0.492,0.456],[1.016,0.942,0.864,0.797,0.733,0.671,0.623,0.587,0.556,0.535],[1.008,0.943,0.892,0.837,0.786,0.739,0.705,0.68,0.672,0.658]],[[1.065,0.976,0.896,0.787,0.705,0.616,0.528,0.449,0.376,0.304],[1.004,0.978,0.873,0.776,0.69,0.605,0.526,0.456,0.404,0.356],[1.032,0.986,0.872,0.763,0.691,0.613,0.538,0.486,0.439,0.396],[1.054,0.959,0.861,0.773,0.695,0.63,0.569,0.522,0.484,0.457],[1.059,0.975,0.875,0.802,0.736,0.668,0.627,0.583,0.557,0.536]],[[1.365,1.099,0.935,0.815,0.697,0.594,0.5,0.412,0.334,0.272],[1.18,1.047,0.924,0.802,0.685,0.598,0.509,0.429,0.371,0.314],[1.264,1.091,0.915,0.796,0.685,0.598,0.513,0.453,0.399,0.359],[1.241,1.028,0.934,0.789,0.711,0.61,0.545,0.479,0.438,0.394],[1.188,1.06,0.955,0.812,0.736,0.642,0.581,0.525,0.479,0.446]]],"happ":[[[0.49,0.492,0.472,0.454,0.441,0.423,0.405,0.391,0.374,0.358],[0.506,0.489,0.478,0.458,0.438,0.437,0.428,0.426,0.427,0.43],[0.509,0.479,0.478,0.467,0.456,0.451,0.452,0.454,0.459,0.46],[0.491,0.489,0.485,0.48,0.475,0.471,0.479,0.478,0.477,0.481],[0.505,0.494,0.492,0.494,0.494,0.491,0.492,0.49,0.491,0.498]],[[0.643,0.643,0.619,0.611,0.593,0.576,0.56,0.544,0.537,0.519],[0.642,0.64,0.617,0.605,0.591,0.579,0.568,0.561,0.554,0.548],[0.654,0.64,0.624,0.611,0.599,0.586,0.581,0.576,0.573,0.568],[0.656,0.64,0.629,0.619,0.605,0.6,0.596,0.591,0.59,0.588],[0.655,0.643,0.636,0.633,0.626,0.616,0.615,0.614,0.609,0.607]],[[0.757,0.747,0.729,0.714,0.702,0.688,0.67,0.66,0.646,0.626],[0.747,0.744,0.727,0.709,0.695,0.686,0.669,0.661,0.655,0.645],[0.761,0.748,0.73,0.711,0.701,0.691,0.676,0.669,0.66,0.656],[0.759,0.739,0.731,0.718,0.707,0.7,0.688,0.682,0.679,0.674],[0.769,0.751,0.734,0.734,0.726,0.714,0.713,0.704,0.699,0.701]],[[0.917,0.897,0.879,0.867,0.853,0.842,0.827,0.815,0.801,0.791],[0.905,0.889,0.877,0.863,0.849,0.839,0.824,0.813,0.802,0.791],[0.912,0.894,0.88,0.864,0.85,0.839,0.826,0.816,0.808,0.803],[0.907,0.892,0.885,0.866,0.86,0.845,0.836,0.826,0.822,0.81],[0.909,0.894,0.889,0.874,0.869,0.861,0.853,0.844,0.839,0.836]]]};
+function crowdCorrect(T, Dapp, Happ, c) {
+  const cv = T.cover, k = Math.max(0, Math.min(cv.length - 2, cv.findIndex((v, i) => i === cv.length - 1 || cv[i + 1] >= c)));
+  const w = Math.max(0, Math.min(1, (c - cv[k]) / (cv[k + 1] - cv[k])));
+  const at = (A, h, d) => A[h][d][k] * (1 - w) + A[h][d][k + 1] * w;
+  const lD = T.D.map(Math.log);
+  const pred = (logD, H) => {   // bilinear in (log D, H)
+    const i = Math.max(0, Math.min(lD.length - 2, lD.findIndex((v, j) => j === lD.length - 1 || lD[j + 1] >= logD)));
+    const j = Math.max(0, Math.min(T.H.length - 2, T.H.findIndex((v, q) => q === T.H.length - 1 || T.H[q + 1] >= H)));
+    const a = Math.max(0, Math.min(1, (logD - lD[i]) / (lD[i + 1] - lD[i]))), b = Math.max(0, Math.min(1, (H - T.H[j]) / (T.H[j + 1] - T.H[j])));
+    const bl = A => (at(A, j, i) * (1 - a) + at(A, j, i + 1) * a) * (1 - b) + (at(A, j + 1, i) * (1 - a) + at(A, j + 1, i + 1) * a) * b;
+    return [Math.exp(logD) * bl(T.ratio), bl(T.happ)];
+  };
+  let best = null;
+  for (let x = Math.log(5); x <= Math.log(400); x += 0.02) for (let H = 0.4; H <= 0.98; H += 0.005) {
+    const [d, h] = pred(x, H), e = ((Math.log(d) - Math.log(Dapp)) / 0.1) ** 2 + ((h - Happ) / 0.02) ** 2;
+    if (!best || e < best.e) best = { e, D: Math.exp(x), H };
+  }
+  return best;
+}
+
+const simSnap = (k, v) => { const [lo, hi, st] = SIM_RANGE[k]; return +Math.min(hi, Math.max(lo, Math.round(v / st) * st)).toFixed(2); };
+function simEstimate() {
+  const dtH = S.dt / 60, E = {}, how = {};
+  // phases: mean time in each call over complete cycles. Fucci(SA): early G1 is dim (no signal) then red, G1/S yellow,
+  // S/G2/M green, so S and G2/M are split in the simulator's default ratio. Fucci(CA): G1 red, G1/S + S green, G2/M yellow,
+  // so G1/S and S are split in the default ratio
+  const comp = tracks.filter(t => t.complete && t.calls && t.n >= S.minLen);
+  E.nCycles = comp.length;
+  if (comp.length) {
+    const tot = { B: 0, R: 0, Y: 0, G: 0, W: 0 };
+    for (const t of comp) for (const k of t.calls) tot[k] += dtH / comp.length;
+    E.cycle = mean(comp.map(t => t.n * dtH));
+    if (S.scheme === 'sa') {
+      const sg = tot.G, r = SIM_DEF.T2 / (SIM_DEF.T2 + SIM_DEF.T3);
+      Object.assign(E, { T0: tot.B + tot.R, T1: tot.Y, T2: sg * r, T3: sg * (1 - r) });
+      Object.assign(how, { T0: 'no signal + red', T1: 'yellow', T2: `green × ${fx(r, 2)} (S and G2/M)`, T3: `green × ${fx(1 - r, 2)}` });
+    } else {
+      const gs = tot.G, r = SIM_DEF.T1 / (SIM_DEF.T1 + SIM_DEF.T2);
+      Object.assign(E, { T0: tot.R + tot.B + tot.W, T1: gs * r, T2: gs * (1 - r), T3: tot.Y });
+      Object.assign(how, { T0: 'red (+ no signal)', T1: `green × ${fx(r, 2)} (G1/S and S)`, T2: `green × ${fx(1 - r, 2)}`, T3: 'yellow' });
+    }
+  }
+  // motility: pooled MSD over all tracks, log–log fit from 1 h to a quarter of the median track (at least 2 h)
+  const all = tracks.filter(t => t.n >= 4);
+  const medDur = all.length ? median(all.map(t => (t.n - 1) * dtH)) : 0;
+  E.msd = ensembleMSD(all).filter(r => r.msd > 0);
+  E.msdFit = E.msd.filter(r => r.tau / 60 >= Math.min(1, 2 * dtH) && r.tau / 60 <= Math.max(2, medDur / 4));
+  if (E.msdFit.length >= 3) {
+    const f = linfit(E.msdFit.map(r => Math.log(r.tau / 60)), E.msdFit.map(r => Math.log(r.msd)));
+    E.hurst = f.slope / 2; E.D = Math.exp(f.icpt) / 4; E.msdLine = f;
+    E.Dapp = E.D; E.Happ = E.hurst;
+    if (Number.isFinite(SIMC.conf)) {   // corrected for crowding at the confluence given
+      const c = crowdCorrect(CROWD, E.Dapp, E.Happ, SIMC.conf / 100);
+      E.D = c.D; E.hurst = c.H;
+      E.outside = c.D < CROWD.D[0] || c.D > CROWD.D[CROWD.D.length - 1] || c.H < CROWD.H[0] || c.H > CROWD.H[CROWD.H.length - 1];
+    }
+    how.D = how.hurst = `${Number.isFinite(SIMC.conf) ? `corrected for ${SIMC.conf}% confluence; ` : ''}MSD of ${all.length} tracks, ${fx(E.msdFit[0].tau / 60, 1)}–${fx(E.msdFit[E.msdFit.length - 1].tau / 60, 1)} h`;
+  }
+  // burst: daughters' mean squared step per half hour since birth, against the same 8–20 h after birth
+  const bins = [], daughters = tracks.filter(t => !t.mother);
+  for (const t of daughters) for (let i = 1; i < t.n; i++) {
+    if (t.frames[i] - t.frames[i - 1] !== 1) continue;
+    const b = Math.floor((t.frames[i] - t.frames[0] - 0.5) * dtH / 0.5);
+    (bins[b] = bins[b] || []).push((t.xu[i] - t.xu[i - 1]) ** 2 + (t.yu[i] - t.yu[i - 1]) ** 2);
+  }
+  const m2 = Array.from({ length: Math.max(bins.length, 16) }, (_, b) => bins[b] && bins[b].length >= 5 ? mean(bins[b]) : NaN);
+  const lateV = m2.slice(16, 40).filter(Number.isFinite);
+  if (lateV.length >= 3 && Number.isFinite(m2[0])) {
+    // the extra squared step is (speed × frame)²: its plateau (the mean of the half-hours above half the peak, over a 3-bin
+    // running mean) gives the extra speed, and the total excess divided by the plateau how long it lasts
+    const late = mean(lateV), ex = m2.slice(0, 16).map(v => Number.isFinite(v) ? v - late : 0);
+    const sm = ex.map((_, b) => mean(ex.slice(Math.max(0, b - 1), b + 2))), peak = Math.max(...sm);
+    E.burstCurve = m2.slice(0, 24).map(v => v / late);
+    if (peak > 0) {
+      const top = ex.filter((_, b) => sm[b] >= 0.5 * peak), plateau = Math.max(1e-9, mean(top));
+      E.burstV = Math.sqrt(plateau) / dtH;
+      E.burstT = ex.reduce((s, v) => s + Math.max(0, v) * 0.5, 0) / plateau + 0.25;
+    } else { E.burstV = 0; E.burstT = 0; }
+    how.burstT = how.burstV = `${daughters.length} daughters, movement after birth vs 8–20 h`;
+  }
+  // measurement noise: jitter of red and green about a curve through the frames either side, as a % of the
+  // track's range, allowing for the simulator's shot-like noise (larger on brighter frames)
+  const nz = [];
+  for (const t of tracks) for (const k of ['red', 'green']) {
+    const c = S.ch[k], a = c && t.ch[c];
+    if (!a || t.n < 8) continue;
+    const lo = Math.min(...a), rg = Math.max(...a) - lo;
+    if (!(rg > 0)) continue;
+    for (let i = 2; i < t.n - 2; i++) {
+      if (t.frames[i + 2] - t.frames[i - 2] !== 4) continue;
+      // predicted from two frames either side by a cubic through them, which follows a rising or falling signal
+      const d = a[i] - (-a[i - 2] + 4 * a[i - 1] + 4 * a[i + 1] - a[i + 2]) / 6, v = (a[i] - lo) / rg;
+      nz.push(d * d / (1.944 * rg * rg * (0.02 + v)));   // var(d) = (1 + 34/36) σ²
+    }
+  }
+  if (nz.length > 20) { E.noise = 100 * Math.sqrt(median(nz) / 0.455); how.noise = 'frame-to-frame jitter (approximate)'; }   // median of χ²₁ = 0.455 × mean
+  E.frameMin = S.dt; how.frameMin = 'time step';
+  E.how = how;
+  return E;
+}
+const SIMC = { conf: NaN };   // confluence (%) for the crowding correction; NaN = none
+function viewSim(el) {
+  const E = simEstimate(), dtH = S.dt / 60;
+  const ROWS = [['T0', 'G1 duration', 'h'], ['T1', 'G1/S duration', 'h'], ['T2', 'S duration', 'h'], ['T3', 'G2/M duration', 'h'],
+    ['D', 'Motility coefficient D', 'µm²/h'], ['hurst', 'Hurst exponent', ''], ['burstT', 'Fast migration after birth', 'h'], ['burstV', 'Extra speed in that period', 'µm/h'],
+    ['frameMin', 'Frame interval', 'min'], ['noise', 'Measurement noise', '%']];
+  const q = new URLSearchParams({ reporter: S.preset });
+  for (const [k] of ROWS) if (Number.isFinite(E[k])) q.set(k, simSnap(k, E[k]));
+  q.set('record', '1');
+  const url = SIM_URL + '?' + q;
+  CSV.sim = { name: 'Simulator_settings.csv', text: toCSV(['Setting', 'Estimate', 'Simulator_value', 'Default', 'Unit', 'From'],
+    ROWS.map(([k, nm, u]) => [nm, E[k], Number.isFinite(E[k]) ? simSnap(k, E[k]) : '', SIM_DEF[k], u, E.how[k] || 'not estimated'])) };
+  const corr = Number.isFinite(SIMC.conf) && Number.isFinite(E.Dapp);
+  const confRow = `<div class="ctlrow"><label>Confluence while tracked <input type="number" id="simConf" min="0" max="90" step="5" placeholder="none" value="${Number.isFinite(SIMC.conf) ? SIMC.conf : ''}"> %</label>
+    <span class="sub">${corr ? `crowding correction: measured D ${fsig(E.Dapp, 3)} µm²/h, H ${fx(E.Happ, 2)} → free D ${fsig(E.D, 3)}, H ${fx(E.hurst, 2)}${E.outside ? ' (outside the calibrated range: extrapolated)' : ''}`
+      : 'area covered by cells; give it to correct D and H for crowding'}</span></div>`;
+  const tbl = confRow + `<div class="tblwrap" style="max-height:none"><table class="tbl"><thead><tr><th>setting</th><th>estimate</th><th>in the simulator</th><th>default</th><th style="text-align:left">from</th></tr></thead><tbody>` +
+    `<tr><td>Fucci reporter</td><td>${esc($('preset').selectedOptions[0].text)}</td><td>${esc(S.preset)}</td><td>sa</td><td style="text-align:left">Reporter setting</td></tr>` +
+    ROWS.map(([k, nm, u]) => `<tr><td>${nm}${u ? ` (${u})` : ''}</td><td>${Number.isFinite(E[k]) ? fsig(E[k], 3) : '–'}</td><td>${Number.isFinite(E[k]) ? simSnap(k, E[k]) : '<span class="sub">default</span>'}</td><td>${SIM_DEF[k]}</td><td style="text-align:left">${esc(E.how[k] || (k.startsWith('T') ? 'needs complete cycles' : 'not enough data'))}</td></tr>`).join('') +
+    `</tbody></table></div>`;
+  const note = `${E.nCycles} complete cycle${E.nCycles === 1 ? '' : 's'}${Number.isFinite(E.cycle) ? `, mean ${fx(E.cycle, 1)} h` : ''}. Not measurable from tracks: neighbour alignment, cell radius, crowding and seeding.`;
+  // plots: pooled MSD with the fitted power law; burst
+  let pM = '', pB = '';
+  if (E.msd.length) {
+    const xs = E.msd.map(r => r.tau / 60), ys = E.msd.map(r => r.msd), L = E.msdLine;
+    pM = svgPlot({ id: 'pSimMSD', w: 420, h: 260, x: { min: xs[0], max: xs[xs.length - 1], log: true, label: 'Time window τ (h)' }, y: { min: Math.min(...ys) / 1.2, max: Math.max(...ys) * 1.2, log: true, label: 'MSD (µm²)' },
+      layers: [{ pts: true, x: xs, y: ys, c: col('grey'), r: 1.6 }, { pts: true, x: E.msdFit.map(r => r.tau / 60), y: E.msdFit.map(r => r.msd), c: col('accent'), r: 2.2 },
+        ...(L ? [{ line: true, x: [xs[0], xs[xs.length - 1]], y: [Math.exp(L.icpt) * xs[0] ** L.slope, Math.exp(L.icpt) * xs[xs.length - 1] ** L.slope], c: col('fit'), dash: '6 4', w: 1.6 }] : [])],
+      m: { l: 52, r: 12, t: 10, b: 40 } });
+  }
+  if (E.burstCurve) {
+    const xs = E.burstCurve.map((_, b) => (b + 0.5) * 0.5);
+    pB = svgPlot({ id: 'pSimBurst', w: 420, h: 260, x: { min: 0, max: xs[xs.length - 1] + 0.25, label: 'Time since birth (h)' }, y: { min: 0, max: Math.max(2, ...E.burstCurve.filter(Number.isFinite)) * 1.1, label: 'Movement per frame (× later)' },
+      layers: [{ segs: [[0, 1, 99, 1, col('grey')]], w: 1, dash: '3 3' }, { line: true, x: xs, y: E.burstCurve, c: col('accent'), w: 1.6 }, { pts: true, x: xs, y: E.burstCurve, c: col('accent'), r: 2 },
+        ...(E.burstT > 0 ? [{ segs: [[E.burstT, 0, E.burstT, 99, col('fit')]], w: 1, dash: '6 4' }] : [])],
+      note: Number.isFinite(E.burstV) ? `${fx(E.burstT, 1)} h at +${fx(E.burstV, 1)} µm/h` : '' });
+  }
+  el.innerHTML = card('Simulator settings from these tracks', 'to tune the Fucci simulator to your cells', csvTool('sim') ,
+    `<p class="hint" style="margin:0 0 8px">${note}</p>${tbl}<div class="simgo"><a class="subbtn primary" href="${esc(url)}" target="_blank" rel="noopener">Open in the simulator</a>
+     <span class="hint">with these settings, recording tracks to compare here</span></div>`) +
+    `<div class="grid2">${pM ? card('Motility', Number.isFinite(E.D) ? `MSD = 4D·τ<sup>2H</sup>: D = ${fsig(E.D, 3)} µm²/h, H = ${fx(E.hurst, 2)} · blue: fitted` : 'pooled MSD', figTools('pSimMSD', 'Sim_MSD'), pM) : ''}${pB ? card('Dispersal after division', 'daughters\' mean squared step against 8–20 h after birth', figTools('pSimBurst', 'Sim_burst'), pB) : ''}</div>`;
+  $('simConf').onchange = e => { const v = parseFloat(e.target.value); SIMC.conf = Number.isFinite(v) ? Math.max(0, Math.min(90, v)) : NaN; dirty.add('sim'); render(); };
+}
