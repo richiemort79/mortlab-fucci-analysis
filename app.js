@@ -123,9 +123,10 @@ function addTracks(list) {
     const p = byKey.get(tr.image + '\u0001' + tr.name.slice(0, -1));
     if (p) { tr.parent = p; p.children.push(tr); }
   }
-  // does each image follow lineages beyond the first daughters (granddaughters recorded)?
+  // does each image follow lineages beyond the first daughters (granddaughters recorded)? The simulator always does, so
+  // there a daughter without daughters was still cycling when recording stopped, even if no granddaughter was recorded
   const deep = new Set(tracks.filter(t => t.parent && t.children.length).map(t => t.image));
-  for (const tr of tracks) tr.deep = deep.has(tr.image);
+  for (const tr of tracks) tr.deep = deep.has(tr.image) || /^FucciSim_/i.test(tr.image);
 }
 
 function clearData() { dupNotes = []; tracks = []; byKey = new Map(); chansPresent = new Set(); page = 0; }
@@ -142,9 +143,12 @@ function autoSettings(files) {
   $('useD').checked = true; $('useM').checked = false;
   const nChildren = tracks.filter(t => !t.mother).length;
   if (!nChildren) $('useM').checked = true;   // no lineage information (e.g. a Manual Tracking table): use every track
+  // keep the user's channel choices for their own tables, but simulator tables and the examples have a known layout
+  // (Fucci_Tools order: Ch1 cyan, Ch2 green, Ch3 red, Ch4 bright), so reset to it rather than keep a previous table's
+  const known = sim || exampleLoading;
   for (const r of ROLES) {
     const s = $('ch-' + r.k);
-    if (!chansPresent.has(+s.value)) s.value = r.def && chansPresent.has(r.def) ? r.def : 0;
+    if (known || !chansPresent.has(+s.value)) s.value = r.def && chansPresent.has(r.def) ? r.def : 0;
   }
   // with Arl13b data plot the measured cilia length rather than the Cerulean intensity; otherwise plot the blue
   // channel, where a histone or p27 marker would show
@@ -210,6 +214,7 @@ async function getExample(path) {
 }
 // Example data: 'tracked' (Fucci_Tools Arl13b-Fucci2a) or a simulator reporter key (examples/simulator/). Simulator files
 // set their reporter and frame interval from the Image_ID; the tracked set gets its Fucci_Tools profile here
+let exampleLoading = false;
 async function loadExample(which) {
   if (which === 'sim') which = 'arl';   // older links
   const nd = which === 'sa_nd';   // a short Fucci(SA) run in which many founder cells never divide
@@ -218,7 +223,9 @@ async function loadExample(which) {
     : nd ? 'examples/simulator/FucciSim_sa_20min_nondividers_Results.csv' : `examples/simulator/FucciSim_${which}_20min_Results.csv`;
   $('example').value = tracked ? 'tracked' : which;
   try {
-    loadTexts([[path.split('/').pop(), await getExample(path)]], true);
+    const text = await getExample(path);
+    exampleLoading = true;
+    try { loadTexts([[path.split('/').pop(), text]], true); } finally { exampleLoading = false; }
     if (tracked) { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'arl'; update(); }   // from fucci_tools_profile.txt
   } catch (e) {
     $('dataSummary').textContent = 'Could not load the example (' + e.message + ').';
@@ -276,31 +283,63 @@ function resample(a, n) {
   return out;
 }
 
+// Tracks that hardly change on a channel (a cell arrested in one phase, or a short piece of a track) would have their
+// noise stretched to fill 0–1 by per-track normalisation, and called as if they cycled. A channel counts as flat when
+// its lightly smoothed range is under 6 × the track's own frame-to-frame noise (a cycling cell's range is many times its
+// noise, however bright it is); a flat channel is put on the dataset's scale (1st–99th percentile of all its values)
+// instead, as fucci_diffusion.ijm normalises its calls over the whole dataset.
+let dsRange = {};
+function datasetRanges() {
+  dsRange = {};
+  for (const c of new Set(Object.values(S.ch).filter(Boolean))) {
+    const v = tracks.flatMap(t => t.ch[c] || []).filter(Number.isFinite).sort((a, b) => a - b);
+    if (v.length < 2) continue;
+    const lo = v[Math.floor(0.01 * (v.length - 1))], hi = v[Math.floor(0.99 * (v.length - 1))];
+    if (hi > lo) dsRange[c] = [lo, hi];
+  }
+}
+function isFlat(a) {
+  if (a.length < 5) return false;
+  const res = [];
+  for (let i = 1; i < a.length - 1; i++) res.push(Math.abs(a[i] - (a[i - 1] + a[i + 1]) / 2));
+  const sigma = median(res) * 1.4826 / Math.sqrt(1.5);
+  const b = smooth(smooth(a.slice()));
+  return Math.max(...b) - Math.min(...b) < 6 * sigma;
+}
+function dsScale(a, c) {
+  const [lo, hi] = dsRange[c];
+  for (let i = 0; i < a.length; i++) a[i] = Math.max(0, Math.min(1, (a[i] - lo) / (hi - lo)));
+  return a;
+}
+
 function processTrack(tr) {
   const dtH = S.dt / 60;
   tr.tAbs = tr.frames.map(f => f * dtH);                    // h
   tr.tRel = tr.frames.map(f => (f - tr.frames[0]) * dtH);   // h from the first frame
   tr.dur = tr.n * dtH;                                      // frames × time step
   tr.xu = tr.px.map(v => v * S.cal); tr.yu = tr.py.map(v => v * S.cal);
-  tr.prof = {};
+  tr.prof = {}; tr.flat = {};
   for (const r of ROLES) {
     const c = S.ch[r.k];
     if (!c || !tr.ch[c]) continue;
+    tr.flat[r.k] = !!dsRange[c] && isFlat(tr.ch[c]);
     // Qucci p27K⁻ stays on the dataset scale (1 = G0 level), as for the G0 calls: normalising it per track would lift
     // every cycling cell's mid-G1 peak to 1
     if (S.norm && pScaled(r.k)) { tr.prof[r.k] = qucciQ(tr); continue; }
     const a = tr.ch[c].slice();
     for (let p = 0; p < S.smoothP; p++) smooth(a);
-    if (S.norm) normalise(a);
+    if (S.norm) tr.flat[r.k] ? dsScale(a, c) : normalise(a);
     tr.prof[r.k] = a;
   }
   // phase calls, as fucci_call_plot.ijm: smooth + renormalise red and green repeatedly, then threshold
   tr.calls = null;
   const cr = S.ch.red, cg = S.ch.green;
   if (cr && cg && tr.ch[cr] && tr.ch[cg]) {
-    const R = tr.ch[cr].slice(), G = tr.ch[cg].slice();
-    if (!S.smoothC) { normalise(R); normalise(G); }
-    for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); normalise(R); normalise(G); }
+    const R = tr.ch[cr].slice(), G = tr.ch[cg].slice(), fR = tr.flat.red, fG = tr.flat.green;
+    if (fR) dsScale(R, cr);   // a flat channel is scaled once, to the dataset, and only smoothed after that
+    if (fG) dsScale(G, cg);
+    if (!S.smoothC) { if (!fR) normalise(R); if (!fG) normalise(G); }
+    for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); if (!fR) normalise(R); if (!fG) normalise(G); }
     tr.q = qucciQ(tr);
     tr.calls = callFrames(R, G, tr.q);
   }
@@ -397,26 +436,29 @@ function computeFits() {
   templates = {}; templateOn = NaN; templateOff = NaN;
   for (const t of tracks) { t.fit = null; t.fitPts = null; t.unfit = null; }
   if (S.smoothMode !== 'fit' || !sel.length) return;
-  const NP = 100, use = sel.filter(t => t.n >= 2);
+  // the mean cycle is made of whole cycles: tracks that start or end part-way through one (founders, cells still cycling
+  // when the movie ends) would smear it, and cannot be registered on it, so where there are complete cycles only they
+  // are fitted; the rest keep their smoothed traces and the calls made from them
+  const comp = sel.filter(t => t.complete && t.n >= 2), NP = 100, use = comp.length ? comp : sel.filter(t => t.n >= 2);
   const ons = use.map(t => t.onFrac).filter(Number.isFinite), offs = use.filter(t => Number.isFinite(t.onFrac)).map(t => t.offFrac).filter(Number.isFinite);
   templateOn = ons.length ? mean(ons) : NaN;
   templateOff = offs.length ? mean(offs) : NaN;
   const at = (T, p) => { const x = Math.max(0, Math.min(1, p)) * (T.length - 1), j = Math.min(T.length - 2, Math.floor(x)), f = x - j; return T[j] * (1 - f) + T[j + 1] * f; };
   for (const r of ROLES) {
-    const arr = use.filter(t => t.prof[r.k]).map(t => {
+    const arr = use.filter(t => t.prof[r.k] && !t.flat[r.k]).map(t => {   // flat tracks have no cycle to contribute
       const [xs, ys] = knots(t);   // sample the track at the inverse warp of each template position
       return Array.from({ length: NP }, (_, i) => at(t.prof[r.k], pwl(i / (NP - 1), ys, xs)));
     });
     if (arr.length) templates[r.k] = normalise(arr[0].map((_, i) => mean(arr.map(a => a[i]))));
   }
   for (const t of tracks) {
-    if (t.n < 3) continue;
+    if (t.n < 3 || (comp.length && !t.complete)) continue;
     const [xs, ys] = knots(t);
     const ps = t.frames.map((_, i) => pwl(i / (t.n - 1), xs, ys));
     t.fit = {};
     for (const k in templates) {
       const y = t.prof[k];
-      if (!y || pScaled(k)) continue;   // Qucci p27K⁻ is not fitted: the mean mixes G0 and cycling cells
+      if (!y || pScaled(k) || t.flat[k]) continue;   // Qucci p27K⁻ is not fitted (the mean mixes G0 and cycling cells), nor a flat channel
       const x = ps.map(p => at(templates[k], p)), lf = linfit(x, y);
       // the template must describe the track: an inverted or poor fit (R² < 0.25) is shown unfitted
       if (!(lf.slope > 0) || !(lf.r2 >= FIT_MIN_R2)) { (t.unfit = t.unfit || []).push(k); continue; }
@@ -441,6 +483,7 @@ function update() {
   readSettings();
   $('qCtl').hidden = S.scheme !== 'qucci';
   qucciRange();
+  datasetRanges();
   for (const t of tracks) processTrack(t);
   selectTracks();
   computeFits();
@@ -454,7 +497,7 @@ function update() {
   if (dupNotes.length) $('dataSummary').innerHTML += `<div style="color:#ffb35c">Repeated frame dropped in ${dupNotes.slice(0, 6).map(esc).join(', ')}${dupNotes.length > 6 ? ` and ${dupNotes.length - 6} more` : ''}.</div>`;
   $('selSummary').textContent = tracks.length ? `${sel.length} tracks selected for traces, phases and migration.` : '';
   if (page * PAGE >= sel.length) page = 0;
-  for (const v of ['traces', 'interp', 'phases', 'motion', 'lineage', 'sim']) dirty.add(v);
+  for (const v of ['traces', 'interp', 'phases', 'motion', 'division', 'lineage', 'sim']) dirty.add(v);
   render();
 }
 
@@ -463,7 +506,7 @@ function render() {
   dirty.delete(activeView);
   const el = $('v-' + activeView);
   if (!tracks.length) { el.innerHTML = `<div class="panel empty">Load a results table, or try one of the examples.</div>`; return; }
-  ({ traces: viewTraces, interp: viewInterp, phases: viewPhases, motion: viewMotion, lineage: viewLineage, sim: viewSim })[activeView](el);
+  ({ traces: viewTraces, interp: viewInterp, phases: viewPhases, motion: viewMotion, division: viewDivision, lineage: viewLineage, sim: viewSim })[activeView](el);
 }
 
 /* ---------------- statistics ---------------- */
@@ -795,11 +838,9 @@ function viewInterp(el) {
         y: { min: Math.min(0, ...layers.filter(L => L.lo).flatMap(L => L.lo.filter(Number.isFinite))), max: ymax, label: INT.renorm || S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
     (!INT.speed ? '' : card('Speed through the cycle', 'frame-to-frame speed, mean ± 95% CI', figTools('pSpeed', 'Interpolated_Speed'),
       svgPlot({ id: 'pSpeed', w: 820, h: 240, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: sMax, label: 'Speed (µm/h)' },
-        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] }))) +
-    divisionCards();
+        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] })));
   $('iRenorm').onchange = e => { INT.renorm = e.target.checked; dirty.add('interp'); render(); };
   $('iSpeed').onchange = e => { INT.speed = e.target.checked; dirty.add('interp'); render(); };
-  $('divWin').onchange = e => { DIV.win = +e.target.value; dirty.add('interp'); render(); };
 }
 
 /* ---------------- around division (Riddell et al. 2023, Fig 1) ---------------- */
@@ -897,6 +938,11 @@ function windowMSD(segs, dtH, maxLag) {
   }
   return res;
 }
+/* ---------------- view: around division ---------------- */
+function viewDivision(el) {
+  el.innerHTML = divisionCards();
+  $('divWin').onchange = e => { DIV.win = +e.target.value; dirty.add('division'); render(); };
+}
 function divisionCards() {
   const dd = divisionData();
   const ctl = `<div class="ctlrow"><label>Show <select id="divWin">${[3, 6, 12, 24].map(h => `<option value="${h}" ${DIV.win === h ? 'selected' : ''}>${h} h</option>`).join('')}</select> either side of division</label></div>`;
@@ -948,7 +994,7 @@ function divisionCards() {
   CSV.divD = { name: 'Around_division_diffusion.csv', text: toCSV(['Window', 'D_um2_per_h', 'CI95_low', 'CI95_high', 'Ratio_to_mother', 'N_tracks'], Ms.map(({ name, r }) => [name, r.D, r.Dlo, r.Dhi, r.D / base, r.n])) };
   CSV.divMSD = { name: 'Around_division_MSD.csv', text: toCSV(['Window', 'Lag_min', 'MSD_um2', 'CI95_low', 'CI95_high'], Ms.flatMap(({ name, r }) => r.lags.map((l, i) => [name, l * 60, r.msd[i], r.lo[i], r.hi[i]]))) };
   const nKids = dd.divs.reduce((s, m) => s + m.children.length, 0);
-  return card('Around division', `${dd.divs.length} divisions, ${nKids} daughters (all in the data, whatever tracks are selected) · time 0 = the mother's last frame · mean ± 95% CI`,
+  return card('Speed', `${dd.divs.length} divisions, ${nKids} daughters (all in the data, whatever tracks are selected) · time 0 = the mother's last frame · mean ± 95% CI`,
       csvTool('div', 'Per-cell CSV') + csvTool('divMean', 'Mean CSV') + figTools('pDivSpeed', 'Division_speed'),
       ctl + plot('pDivSpeed', sSp, 'Speed (µm/h)')) +
     `<div class="grid2">` +
@@ -1284,7 +1330,7 @@ if (window.opener) {
   });
   try { window.opener.postMessage({ type: 'fucci-ready' }, '*'); } catch (e) { /* opener gone */ }
 }
-// ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl|sa_nd loads an example (sim = arl); ?tab=traces|interp|phases|motion|lineage opens a view
+// ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl|sa_nd loads an example (sim = arl); ?tab=traces|interp|phases|motion|division|lineage|sim opens a view
 const qs = new URLSearchParams(location.search);
 const qTab = qs.get('tab') && document.querySelector(`#tabs button[data-v="${qs.get('tab')}"]`);
 if (qTab) qTab.click();

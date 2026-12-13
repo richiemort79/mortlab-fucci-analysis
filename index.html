@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fucci Analysis – The Mort Lab</title>
 <link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
-<!-- bump ?v=202612131400 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
-<link rel="stylesheet" href="style.css?v=202612131400">
+<!-- bump ?v=202612132100 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
+<link rel="stylesheet" href="style.css?v=202612132100">
 </head>
 <body>
 <header class="site-header">
@@ -59,9 +59,7 @@
                 <option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option>
                 <option value="qucci" title="2 founders, 110 h: grown to confluence, so cells enter G0">Qucci (to confluence)</option>
                 <option value="arl">Arl13b-Fucci2a</option>
-              </optgroup>
-              <optgroup label="Simulated (60 founders, 14 h)">
-                <option value="sa_nd" title="24 of the 60 founder cells never divide, for comparing dividing cells with cells not seen to divide">Fucci(SA), with non-dividers</option>
+                <option value="sa_nd" title="The Fucci(SA) example plus 10 cells that never divide and stay red (arrested in G1), tracked for the whole movie: for comparing dividing cells with cells not seen to divide (the Around division tab)">Fucci(SA) + non-dividing cells</option>
               </optgroup>
             </select>
           <p class="hint">Fucci_Tools results tables, or tracks from the simulator or the <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage tool</a>.</p>
@@ -110,6 +108,7 @@
           <button type="button" role="tab" data-v="interp">Interpolated cycle</button>
           <button type="button" role="tab" data-v="phases">Phase lengths</button>
           <button type="button" role="tab" data-v="motion">Migration &amp; MSD</button>
+          <button type="button" role="tab" data-v="division">Around division</button>
           <button type="button" role="tab" data-v="lineage">Lineage trees</button>
           <button type="button" role="tab" data-v="sim">Simulator settings</button>
         </div>
@@ -118,6 +117,7 @@
           <div class="view" id="v-interp"></div>
           <div class="view" id="v-phases"></div>
           <div class="view" id="v-motion"></div>
+          <div class="view" id="v-division"></div>
           <div class="view" id="v-lineage"></div>
           <div class="view" id="v-sim"></div>
         </div>
@@ -149,6 +149,9 @@
             <h4>Intensity traces and the interpolated cycle</h4>
             <p>As in Fucci_Tools, each channel is smoothed with a three-point running mean and scaled to 0–1 within the track:</p>
             <div class="eq"><i>Î</i>(<i>t</i>) = (<i>I</i>(<i>t</i>) − min <i>I</i>) / (max <i>I</i> − min <i>I</i>)</div>
+            <p>A channel that hardly changes in a track (a cell arrested in one phase, or a short track) would have its noise stretched to fill 0–1
+            and be called as if it cycled. So a channel whose smoothed range is less than 6 × the track's own frame-to-frame noise is instead scaled
+            to the whole dataset (its 1st to 99th percentile), as Fucci_Tools' diffusion macro does for its calls, and it is left out of the mean-cycle fit.</p>
             <p>For the interpolated plot every selected track is resampled to 100 points by linear interpolation, so time is a percentage of the
             track, and the tracks are averaged point by point. The band is the 95% confidence interval of the mean, 1.96 × SD / √<i>n</i>.
             As in Fucci_Tools, the mean is then rescaled to 0–1 (this can be
@@ -157,22 +160,11 @@
             (<a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al., 2023</a>).</p>
           </section>
           <section>
-            <h4>Around division</h4>
-            <p>As in Fig 1 of <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al. (2023)</a>,
-            every division in the data is lined up at mitosis: time 0 is the mother's last frame, the mother is followed back from it and
-            both daughters forward. This uses every mother with daughters in the table, whichever tracks are selected. A daughter's first step is measured from where her
-            mother divided, so it includes the separation at cytokinesis. The plots show, at each time point, the mean ± 95% CI of the speed,
-            the distance from the division site and the persistence (straight-line distance ÷ distance travelled, to or from division; 1 is a straight path),
-            with the mother in blue and the daughters in orange.</p>
-            <p>As in the paper's Fig 1F–G, a time-ensemble MSD is made for 3 h windows: the mother's last 3 h, the daughters' first 3 h and the 3 h after,
-            and cells not seen to divide. In a Fucci_Tools table those are tracks named with a number only (e.g. 12) that have no daughters (12a, 12b), and their whole tracks are used.
-            Squared displacements are pooled across tracks at each lag, and <i>D</i> is a quarter of the slope of MSD against lag up to 1.5 h
-            (MSD = 4<i>D</i>τ). The bands and the CI of <i>D</i> come from resampling the tracks 400 times.</p>
-          </section>
-          <section>
             <h4>Fitting traces to the mean cycle</h4>
-            <p>By default (<i>Trace curves: Fit to mean cycle</i>) the page fits each channel of each track with a template made from the
-            selected tracks. The tracks are first registered on two landmarks from their own phase calls, the green onset (start of the yellow)
+            <p>By default (<i>Trace curves: Fit to mean cycle</i>) the page fits each channel of each complete cycle with a template made from the
+            selected complete cycles. Tracks that start or end part-way through a cycle (founders, or cells still cycling when the movie ends)
+            are not fitted, since they cannot be matched to a whole cycle, and keep their smoothed traces; if no track is a complete cycle,
+            every selected track is used. The tracks are first registered on two landmarks from their own phase calls, the green onset (start of the yellow)
             and the red fall (its end): each is warped piecewise linearly so its landmarks sit at the mean positions, then they are averaged.
             Averaging without this would blur the transitions and lengthen G1/S. Each track is fitted with the template warped back onto its own
             landmarks, scaled and offset by least squares, and the fitted curve is normalised to 0–1; the measured points, shown faintly behind it,
@@ -226,6 +218,19 @@
             <p>The per-track table also gives the <b>accumulated distance</b> (the total length of the track, summed frame to frame), the
             <b>Euclidean distance</b> (the straight line from the first position to the last), the mean speed (accumulated distance / time) and the
             <b>persistence</b>, Euclidean / accumulated: 1 for a cell moving in a straight line, near 0 for one wandering back and forth.</p>
+          </section>
+          <section>
+            <h4>Around division</h4>
+            <p>As in Fig 1 of <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al. (2023)</a>,
+            every division in the data is lined up at mitosis: time 0 is the mother's last frame, the mother is followed back from it and
+            both daughters forward. This uses every mother with daughters in the table, whichever tracks are selected. A daughter's first step is measured from where her
+            mother divided, so it includes the separation at cytokinesis. The plots show, at each time point, the mean ± 95% CI of the speed,
+            the distance from the division site and the persistence (straight-line distance ÷ distance travelled, to or from division; 1 is a straight path),
+            with the mother in blue and the daughters in orange.</p>
+            <p>As in the paper's Fig 1F–G, a time-ensemble MSD is made for 3 h windows: the mother's last 3 h, the daughters' first 3 h and the 3 h after,
+            and cells not seen to divide. In a Fucci_Tools table those are tracks named with a number only (e.g. 12) that have no daughters (12a, 12b), and their whole tracks are used.
+            Squared displacements are pooled across tracks at each lag, and <i>D</i> is a quarter of the slope of MSD against lag up to 1.5 h
+            (MSD = 4<i>D</i>τ). The bands and the CI of <i>D</i> come from resampling the tracks 400 times.</p>
           </section>
           <section>
             <h4>Lineage trees</h4>
@@ -291,6 +296,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612131500"></script>
+<script src="app.js?v=202612132000"></script>
 </body>
 </html>
