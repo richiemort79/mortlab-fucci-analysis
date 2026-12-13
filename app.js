@@ -212,8 +212,10 @@ async function getExample(path) {
 // set their reporter and frame interval from the Image_ID; the tracked set gets its Fucci_Tools profile here
 async function loadExample(which) {
   if (which === 'sim') which = 'arl';   // older links
-  const tracked = !(which in SCHEME);
-  const path = tracked ? 'examples/Arl13bCerulean-Fucci2a_Example_Results.csv' : `examples/simulator/FucciSim_${which}_20min_Results.csv`;
+  const nd = which === 'sa_nd';   // a short Fucci(SA) run in which many founder cells never divide
+  const tracked = !nd && !(which in SCHEME);
+  const path = tracked ? 'examples/Arl13bCerulean-Fucci2a_Example_Results.csv'
+    : nd ? 'examples/simulator/FucciSim_sa_20min_nondividers_Results.csv' : `examples/simulator/FucciSim_${which}_20min_Results.csv`;
   $('example').value = tracked ? 'tracked' : which;
   try {
     loadTexts([[path.split('/').pop(), await getExample(path)]], true);
@@ -793,9 +795,169 @@ function viewInterp(el) {
         y: { min: Math.min(0, ...layers.filter(L => L.lo).flatMap(L => L.lo.filter(Number.isFinite))), max: ymax, label: INT.renorm || S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
     (!INT.speed ? '' : card('Speed through the cycle', 'frame-to-frame speed, mean ± 95% CI', figTools('pSpeed', 'Interpolated_Speed'),
       svgPlot({ id: 'pSpeed', w: 820, h: 240, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: sMax, label: 'Speed (µm/h)' },
-        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] })));
+        layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] }))) +
+    divisionCards();
   $('iRenorm').onchange = e => { INT.renorm = e.target.checked; dirty.add('interp'); render(); };
   $('iSpeed').onchange = e => { INT.speed = e.target.checked; dirty.add('interp'); render(); };
+  $('divWin').onchange = e => { DIV.win = +e.target.value; dirty.add('interp'); render(); };
+}
+
+/* ---------------- around division (Riddell et al. 2023, Fig 1) ---------------- */
+// Every division in the data lined up at mitosis (time 0 = the mother's last frame): the mother before it and both
+// daughters after it. A daughter's first step is measured from where her mother divided, so it includes the separation
+// at cytokinesis. The time-ensemble MSD compares the mother's last 3 h with her daughters' first 3 h and the 3 h after,
+// and with cells not seen to divide: in a Fucci_Tools table, tracks named with a number only that have no daughters.
+const DIV = { win: 6 };
+const DIV_WIN = 3;   // h, the paper's 180 min windows
+const isNonDivider = t => !t.parent && !t.children.length && !/[a-z]$/i.test(t.name);
+function divisionData() {
+  const dtH = S.dt / 60, W = Math.max(1, Math.round(DIV.win / dtH)), K = 2 * W + 1;
+  const ks = Array.from({ length: K }, (_, j) => (j - W) * dtH);
+  const blank = () => Array.from({ length: K }, () => []), pair = () => ({ mo: blank(), da: blank() });
+  const out = { dtH, W, ks, speed: pair(), dist: pair(), pers: pair(), rows: [], seg: { mo: [], da1: [], da2: [], nd: [] } };
+  const divs = tracks.filter(t => t.children.length && t.n >= 1);
+  out.divs = divs;
+  const wF = Math.max(2, Math.round(DIV_WIN / dtH));   // frames in a 3 h window
+  const put = (arr, k, v) => { if (k >= -W && k <= W && Number.isFinite(v)) arr[k + W].push(v); };
+  for (const m of divs) {
+    const f0 = m.frames[m.n - 1], x0 = m.xu[m.n - 1], y0 = m.yu[m.n - 1];
+    // mother, from division backwards
+    let path = 0;
+    for (let i = m.n - 1; i >= 0; i--) {
+      const k = m.frames[i] - f0;
+      if (k < -W) break;
+      if (i < m.n - 1) path += Math.hypot(m.xu[i + 1] - m.xu[i], m.yu[i + 1] - m.yu[i]);
+      const d = Math.hypot(m.xu[i] - x0, m.yu[i] - y0), p = path > 0 ? d / path : NaN;
+      if (i > 0) put(out.speed.mo, k, m.speed[i]);
+      put(out.dist.mo, k, d); put(out.pers.mo, k, k < 0 ? p : 1);   // persistence 1 at the division point itself
+      out.rows.push([m.image, m.name, 'mother', k, k * dtH, i > 0 ? m.speed[i] : NaN, d, k < 0 ? p : NaN]);
+    }
+    const ms = { frames: [], xu: [], yu: [] };
+    for (let i = 0; i < m.n; i++) if (m.frames[i] >= f0 - wF) { ms.frames.push(m.frames[i]); ms.xu.push(m.xu[i]); ms.yu.push(m.yu[i]); }
+    out.seg.mo.push(ms);
+    // daughters, from the division point forwards
+    for (const c of m.children) {
+      let px = x0, py = y0, pf = f0, path2 = 0;
+      const s1 = { frames: [f0], xu: [x0], yu: [y0] }, s2 = { frames: [], xu: [], yu: [] };
+      for (let i = 0; i < c.n; i++) {
+        const k = c.frames[i] - f0, step = Math.hypot(c.xu[i] - px, c.yu[i] - py);
+        path2 += step;
+        const sp = (c.frames[i] - pf) > 0 ? step / ((c.frames[i] - pf) * dtH) : NaN;
+        const d = Math.hypot(c.xu[i] - x0, c.yu[i] - y0), p = path2 > 0 ? d / path2 : NaN;
+        px = c.xu[i]; py = c.yu[i]; pf = c.frames[i];
+        if (k <= wF) { s1.frames.push(c.frames[i]); s1.xu.push(c.xu[i]); s1.yu.push(c.yu[i]); }
+        if (k >= wF && k <= 2 * wF) { s2.frames.push(c.frames[i]); s2.xu.push(c.xu[i]); s2.yu.push(c.yu[i]); }
+        if (k > W) continue;
+        put(out.speed.da, k, sp); put(out.dist.da, k, d); put(out.pers.da, k, p);
+        out.rows.push([c.image, c.name, 'daughter', k, k * dtH, sp, d, p]);
+      }
+      out.seg.da1.push(s1); if (s2.frames.length) out.seg.da2.push(s2);
+    }
+  }
+  // cells not seen to divide: whole tracks, pooled over the same lags
+  for (const t of tracks) if (isNonDivider(t)) out.seg.nd.push({ frames: t.frames, xu: t.xu, yu: t.yu });
+  return out;
+}
+// Time-ensemble MSD (µm²) at lags 1…maxLag frames, pooled across tracks, with a 95% band from resampling the tracks;
+// D (µm²/h) is a quarter of the slope of MSD against lag over lags up to half a window (MSD = 4D·τ)
+function windowMSD(segs, dtH, maxLag) {
+  const pieces = segs.filter(s => s.frames.length >= 2);
+  const fitLag = Math.max(1, Math.floor(Math.round(DIV_WIN / dtH) / 2));
+  const res = { n: pieces.length, lags: [], msd: [], lo: [], hi: [], D: NaN, Dlo: NaN, Dhi: NaN, fitLag };
+  if (!pieces.length) return res;
+  const sums = pieces.map(s => {
+    const sm = new Array(maxLag + 1).fill(0), cn = new Array(maxLag + 1).fill(0);
+    for (let i = 0; i < s.frames.length; i++) for (let j = i + 1; j < s.frames.length; j++) {
+      const u = Math.round(s.frames[j] - s.frames[i]);
+      if (u < 1 || u > maxLag) continue;
+      sm[u] += (s.xu[j] - s.xu[i]) ** 2 + (s.yu[j] - s.yu[i]) ** 2; cn[u]++;
+    }
+    return { sm, cn };
+  });
+  const curve = idx => Array.from({ length: maxLag }, (_, q) => {
+    let a = 0, b = 0;
+    for (const i of idx) { a += sums[i].sm[q + 1]; b += sums[i].cn[q + 1]; }
+    return b ? a / b : NaN;
+  });
+  const slopeD = c => {
+    const x = [], y = [];
+    for (let u = 1; u <= fitLag; u++) if (Number.isFinite(c[u - 1])) { x.push(u * dtH); y.push(c[u - 1]); }
+    return x.length === 1 ? y[0] / (4 * x[0]) : x.length ? linfit(x, y).slope / 4 : NaN;
+  };
+  const all = pieces.map((_, i) => i), c0 = curve(all);
+  res.lags = c0.map((_, q) => (q + 1) * dtH); res.msd = c0; res.D = slopeD(c0);
+  if (pieces.length >= 2) {
+    let seed = 12345;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const boots = [], Ds = [];
+    for (let b = 0; b < 400; b++) { const c = curve(all.map(() => Math.floor(rnd() * pieces.length))); boots.push(c); Ds.push(slopeD(c)); }
+    const q = (arr, p) => { const v = arr.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.min(v.length - 1, Math.floor(p * v.length))] : NaN; };
+    res.lo = c0.map((_, i) => q(boots.map(c => c[i]), 0.025)); res.hi = c0.map((_, i) => q(boots.map(c => c[i]), 0.975));
+    res.Dlo = q(Ds, 0.025); res.Dhi = q(Ds, 0.975);
+  }
+  return res;
+}
+function divisionCards() {
+  const dd = divisionData();
+  const ctl = `<div class="ctlrow"><label>Show <select id="divWin">${[3, 6, 12, 24].map(h => `<option value="${h}" ${DIV.win === h ? 'selected' : ''}>${h} h</option>`).join('')}</select> either side of division</label></div>`;
+  if (!dd.divs.length)
+    return card('Around division', 'no divisions: the table needs mothers with their daughters (e.g. 1 → 1a, 1b)', '', ctl);
+  const stat = arr => {
+    const m = [], lo = [], hi = [], n = [];
+    for (const v of arr) {
+      const mu = v.length ? mean(v) : NaN, ci = v.length > 1 ? 1.96 * sd(v) / Math.sqrt(v.length) : NaN;
+      m.push(mu); lo.push(mu - ci); hi.push(mu + ci); n.push(v.length);
+    }
+    return { m, lo, hi, n };
+  };
+  const cMo = col('accent'), cDa = col('fit'), cDa2 = col('yellow'), cNd = col('grey');
+  const ks = dd.ks, xr = { min: ks[0], max: ks[ks.length - 1], label: 'Time from division (h)' };
+  const both = p => ({ mo: stat(p.mo), da: stat(p.da) });
+  const plot = (id, s, label, h = 220, w = 820) => {
+    const vals = [s.mo, s.da].flatMap(q => [...q.hi, ...q.m]).filter(Number.isFinite);
+    const ymax = Math.max(1e-9, ...vals) * 1.08, layers = [{ segs: [[0, 0, 0, ymax, col('axis')]], dash: '4 3' }];
+    // the daughters' line starts from the mother at time 0, so the two join at division
+    const W = dd.W, da = { ...s.da, m: s.da.m.slice(), lo: s.da.lo.slice(), hi: s.da.hi.slice() };
+    if (!Number.isFinite(da.m[W])) for (const f of ['m', 'lo', 'hi']) da[f][W] = s.mo[f][W];
+    for (const [q, c] of [[s.mo, cMo], [da, cDa]])
+      layers.push({ band: true, x: ks, lo: q.lo, hi: q.hi, c }, { line: true, x: ks, y: q.m, c, w: 1.8 }, { pts: true, x: ks, y: q.m, c, r: 1.8 });
+    return svgPlot({ id, w, h, x: xr, y: { min: 0, max: ymax, label }, layers, legend: [[cMo, 'Mother'], [cDa, 'Daughters']] });
+  };
+  const sSp = both(dd.speed), sDi = both(dd.dist), sPe = both(dd.pers);
+  // time-ensemble MSD in the windows, as Riddell et al. 2023 Fig 1F–G
+  const wF = Math.max(2, Math.round(DIV_WIN / dd.dtH));
+  const groups = [['Mother, 3 h before division', dd.seg.mo, cMo], ['Daughters, 0–3 h after', dd.seg.da1, cDa], ['Daughters, 3–6 h after', dd.seg.da2, cDa2]];
+  if (dd.seg.nd.length) groups.push(['Not seen to divide', dd.seg.nd, cNd]);
+  const Ms = groups.map(([name, segs, c]) => ({ name, c, r: windowMSD(segs, dd.dtH, wF) }));
+  const base = Ms[0].r.D;
+  const mLayers = [], mMax = Math.max(1e-9, ...Ms.flatMap(g => [...g.r.hi, ...g.r.msd]).filter(Number.isFinite)) * 1.08;
+  for (const g of Ms) {
+    if (!g.r.lags.length) continue;
+    const x = g.r.lags.map(v => v * 60);
+    mLayers.push({ band: true, x, lo: g.r.lo, hi: g.r.hi, c: g.c, op: 0.15 }, { line: true, x, y: g.r.msd, c: g.c, w: 1.8 }, { pts: true, x, y: g.r.msd, c: g.c, r: 2.2 });
+  }
+  const pMSD = svgPlot({ id: 'pDivMSD', w: 420, h: 300, x: { min: 0, max: wF * S.dt, label: 'Lag τ (min)' }, y: { min: 0, max: mMax, label: 'MSD (µm²)' },
+    layers: mLayers });   // the table beside it is the key
+  const tbl = `<table class="tbl"><thead><tr><th>Window</th><th>D (µm²/h)</th><th>95% CI</th><th>× mother</th><th>tracks</th></tr></thead><tbody>${Ms.map(({ name, c, r }) =>
+    `<tr><td><span class="dot" style="background:${c};margin-right:6px"></span>${name}</td><td>${fx(r.D, 1)}</td><td>${fx(r.Dlo, 1)}–${fx(r.Dhi, 1)}</td><td>${fx(r.D / base, 2)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table>`;
+  const ndNote = dd.seg.nd.length ? '' : `<p class="hint">No cells not seen to divide in this table. In a Fucci_Tools table these are tracks named with a number only (e.g. 12) that have no daughters (12a, 12b).</p>`;
+  CSV.div = { name: 'Around_division_per_cell.csv', text: toCSV(['Image_ID', 'Track', 'Cell', 'Frames_from_division', 'Hours_from_division', 'Speed_um_per_h', 'Distance_from_division_um', 'Persistence'], dd.rows) };
+  CSV.divMean = { name: 'Around_division_mean_CI.csv', text: toCSV(['Hours_from_division', 'Cell', 'Speed_mean', 'Speed_CI95', 'Distance_mean', 'Distance_CI95', 'Persistence_mean', 'Persistence_CI95', 'N'],
+    ['mo', 'da'].flatMap(w => ks.map((k, j) => [k, w === 'mo' ? 'mother' : 'daughters', sSp[w].m[j], sSp[w].hi[j] - sSp[w].m[j], sDi[w].m[j], sDi[w].hi[j] - sDi[w].m[j], sPe[w].m[j], sPe[w].hi[j] - sPe[w].m[j], sDi[w].n[j]]))
+      .filter(r => r[8] > 0)) };
+  CSV.divD = { name: 'Around_division_diffusion.csv', text: toCSV(['Window', 'D_um2_per_h', 'CI95_low', 'CI95_high', 'Ratio_to_mother', 'N_tracks'], Ms.map(({ name, r }) => [name, r.D, r.Dlo, r.Dhi, r.D / base, r.n])) };
+  CSV.divMSD = { name: 'Around_division_MSD.csv', text: toCSV(['Window', 'Lag_min', 'MSD_um2', 'CI95_low', 'CI95_high'], Ms.flatMap(({ name, r }) => r.lags.map((l, i) => [name, l * 60, r.msd[i], r.lo[i], r.hi[i]]))) };
+  const nKids = dd.divs.reduce((s, m) => s + m.children.length, 0);
+  return card('Around division', `${dd.divs.length} divisions, ${nKids} daughters (all in the data, whatever tracks are selected) · time 0 = the mother's last frame · mean ± 95% CI`,
+      csvTool('div', 'Per-cell CSV') + csvTool('divMean', 'Mean CSV') + figTools('pDivSpeed', 'Division_speed'),
+      ctl + plot('pDivSpeed', sSp, 'Speed (µm/h)')) +
+    `<div class="grid2">` +
+    card('Distance from the division site', '', figTools('pDivDist', 'Division_distance'), plot('pDivDist', sDi, 'Distance (µm)', 260, 420)) +
+    card('Persistence', 'straight-line ÷ path distance, to or from division', figTools('pDivPers', 'Division_persistence'), plot('pDivPers', sPe, 'Persistence', 260, 420)) +
+    `</div>` +
+    card('Diffusion before and after division', `time-ensemble MSD in ${DIV_WIN} h windows · D from lags up to ${fx(DIV_WIN / 2, 1)} h · 95% CI from resampling tracks`,
+      csvTool('divMSD', 'MSD CSV') + csvTool('divD', 'D CSV') + figTools('pDivMSD', 'Division_MSD'),
+      `<div class="grid2"><div>${pMSD}</div><div>${tbl}${ndNote}</div></div>`);
 }
 
 /* ---------------- view: phase lengths ---------------- */
@@ -1122,7 +1284,7 @@ if (window.opener) {
   });
   try { window.opener.postMessage({ type: 'fucci-ready' }, '*'); } catch (e) { /* opener gone */ }
 }
-// ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl loads an example (sim = arl); ?tab=traces|interp|phases|motion|lineage opens a view
+// ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl|sa_nd loads an example (sim = arl); ?tab=traces|interp|phases|motion|lineage opens a view
 const qs = new URLSearchParams(location.search);
 const qTab = qs.get('tab') && document.querySelector(`#tabs button[data-v="${qs.get('tab')}"]`);
 if (qTab) qTab.click();
