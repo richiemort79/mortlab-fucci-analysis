@@ -19,9 +19,9 @@ const ROLES = [
 ];
 const PAL = {
   dark: { cyan: '#3cd7ff', green: '#4cdc4c', red: '#ff5a5a', fred: '#ff4dff', bright: '#b0b0b0', cilia: '#3cd7ff', yellow: '#ffdc32', blue: '#7d8cff', white: '#ebebeb',
-    accent: '#4f9cf0', fit: '#ff7a5c', grey: '#8a8a8a', bg: '#0d0d0d', fg: '#e8e8e8', grid: '#242424', axis: '#5a5a5a', sub: '#9a9a9a' },
+    accent: '#4f9cf0', fit: '#ff7a5c', grey: '#8a8a8a', bg: '#0d0d0d', fg: '#e8e8e8', grid: '#242424', axis: '#5a5a5a', sub: '#9a9a9a', nodata: '#3a3a3a' },
   light: { cyan: '#0096c0', green: '#1e9a1e', red: '#d62828', fred: '#b000b0', bright: '#777777', cilia: '#0096c0', yellow: '#d4a800', blue: '#4a5ad8', white: '#a8a8a8',
-    accent: '#2166ac', fit: '#d6604d', grey: '#9a9a9a', bg: '#ffffff', fg: '#222222', grid: '#e6e6e6', axis: '#888888', sub: '#666666' },
+    accent: '#2166ac', fit: '#d6604d', grey: '#9a9a9a', bg: '#ffffff', fg: '#222222', grid: '#e6e6e6', axis: '#888888', sub: '#666666', nodata: '#d4d4d4' },
 };
 const CALL_COL = { R: 'red', Y: 'yellow', G: 'green', B: 'blue', W: 'white' };
 // what each call means for each reporter, in cycle order
@@ -62,6 +62,7 @@ function parseTable(text, fname) {
   };
   const iT = find('Track', 'TRACK_ID', 'track_id'), iF = find('Frame', 'Slice', 'FRAME', 't');
   const iX = find('X', 'POSITION_X'), iY = find('Y', 'POSITION_Y'), iI = find('Image_ID'), iM = find('Mother?');
+  const iCC = find('Complete_Cycle');   // written by the lineage page: its own verdict on each cell
   if (iT < 0 || iF < 0 || iX < 0 || iY < 0) throw new Error(`${fname}: needs Track, Frame (or Slice), X and Y columns`);
   const chCols = [];
   hdr.forEach((h, j) => { const m = /^Ch(\d+)_Mean$/i.exec(h); if (m) chCols.push([+m[1], j]); });
@@ -76,7 +77,7 @@ function parseTable(text, fname) {
     if (!name || !Number.isFinite(f) || !Number.isFinite(x) || !Number.isFinite(y)) continue;
     const key = image + '\u0001' + name;
     let tr = map.get(key);
-    if (!tr) { tr = { key, image, name, file: fname, mother: iM >= 0 ? parseInt(v[iM], 10) : NaN, rows: [] }; map.set(key, tr); }
+    if (!tr) { tr = { key, image, name, file: fname, mother: iM >= 0 ? parseInt(v[iM], 10) : NaN, given: iCC >= 0 ? parseInt(v[iCC], 10) : NaN, rows: [] }; map.set(key, tr); }
     const ch = {};
     for (const [c, j] of chCols) ch[c] = parseFloat(v[j]);
     tr.rows.push({ f, x, y, ch });
@@ -349,7 +350,10 @@ function processTrack(tr) {
   // (the simulator), that means the track has a recorded mother and daughters. In a Fucci_Tools table, daughters are
   // tracked to their own mitosis, but the mitosis click can be a frame early or late and cytokinesis may not be
   // reached: a daughter counts as complete if Geminin is at its late-cycle peak in the last four frames.
-  if (tr.deep) tr.complete = !!(tr.parent && tr.children.length);
+  // A table from the lineage page says which cells are complete (Complete_Cycle), after its own checks: both divisions
+  // pass the Fucci check, the cell is long enough and passes through G1. That verdict is used as it stands.
+  if (Number.isFinite(tr.given)) tr.complete = tr.given === 1;
+  else if (tr.deep) tr.complete = !!(tr.parent && tr.children.length);
   else {
     tr.complete = false;
     if (!tr.mother && cg && tr.ch[cg] && tr.n >= 6) {
@@ -416,7 +420,12 @@ function selectTracks() {
 // tracks would blur the transitions and lengthen the yellow). Each track is then fitted with the template warped back
 // onto its own landmarks, scaled and offset by least squares.
 let templates = {}, templateOn = NaN, templateOff = NaN;
-const FIT_MIN_R2 = 0.25;
+// A track's fitted curve is used only if it explains at least this share of the track's variance (R²); otherwise the track
+// keeps its smoothed trace and the phase calls made from it. The template has a fixed shape, stretched only between the two
+// landmarks, so a cell whose cycle differs from the average is poorly described by it. At 0.6 every cell in the simulated
+// and hand-tracked examples is still fitted (their medians are 0.9 or more); in automatically tracked data the poorly
+// described cells keep their own data. Was 0.25 until Dec 2026; phase lengths moved by under 0.3 h on test data.
+const FIT_MIN_R2 = 0.6;
 // piecewise-linear map through the knots (xs[i] → ys[i]), both increasing from 0 to 1
 function pwl(v, xs, ys) {
   for (let i = 1; i < xs.length; i++) if (v <= xs[i] || i === xs.length - 1) {
@@ -460,7 +469,7 @@ function computeFits() {
       const y = t.prof[k];
       if (!y || pScaled(k) || t.flat[k]) continue;   // Qucci p27K⁻ is not fitted (the mean mixes G0 and cycling cells), nor a flat channel
       const x = ps.map(p => at(templates[k], p)), lf = linfit(x, y);
-      // the template must describe the track: an inverted or poor fit (R² < 0.25) is shown unfitted
+      // the template must describe the track: an inverted or poor fit (R² < FIT_MIN_R2) is shown unfitted
       if (!(lf.slope > 0) || !(lf.r2 >= FIT_MIN_R2)) { (t.unfit = t.unfit || []).push(k); continue; }
       let f = x.map(v => lf.icpt + lf.slope * v), pts = y;
       if (S.norm) {   // normalise after fitting: the fitted curve spans 0–1, and the points get the same rescaling
@@ -1257,7 +1266,11 @@ function viewLineage(el) {
     for (const t of tracks.filter(t => t.image === img)) {
       const y = Y.get(t);
       if (y === undefined) continue;
-      for (let i = 0; i < t.n; i++) rects.push([t.tAbs[i] - dtH / 2, t.tAbs[i] + dtH / 2, y - 0.3, y + 0.3, colourAt(t, i)]);
+      for (let i = 0; i < t.n; i++) {
+        rects.push([t.tAbs[i] - dtH / 2, t.tAbs[i] + dtH / 2, y - 0.3, y + 0.3, colourAt(t, i)]);
+        // frames with no data inside a track (the cell was lost and found again): a muted grey bar, so the track reads as one cell
+        if (i < t.n - 1 && t.tAbs[i + 1] - t.tAbs[i] > 1.5 * dtH) rects.push([t.tAbs[i] + dtH / 2, t.tAbs[i + 1] - dtH / 2, y - 0.3, y + 0.3, col('nodata')]);
+      }
       if (t.children.length) {
         const xe = t.tAbs[t.n - 1] + dtH / 2, ys = t.children.map(k => Y.get(k));
         segs.push([xe, Math.min(y, ...ys), xe, Math.max(y, ...ys), col('fg')]);

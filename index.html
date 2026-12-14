@@ -141,7 +141,9 @@
             simulator does) these are tracks with both a mother and daughters in the table. In a Fucci_Tools table only founders and their daughters are
             tracked, and the daughters are followed to their own mitosis, but the click marking it can be a frame early or late and cytokinesis is not always
             reached; a daughter counts as complete if Geminin (green, smoothed once) in its last four frames is within 80% of its peak over the last 60% of
-            the track, i.e. the track reaches late G2/M. A cilia <code>Length</code> column, if present, is read too.
+            the track, i.e. the track reaches late G2/M. Tables from the <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage
+            tool</a> carry a <code>Complete_Cycle</code> column (1 or 0) with that tool's own verdict, after its checks on each division, the cell's
+            length and its passage through G1; when the column is there it is used as it stands. A cilia <code>Length</code> column, if present, is read too.
             Simulator files are named <code>FucciSim_&lt;reporter&gt;_&lt;interval&gt;min</code>, so the time step and reporter are set automatically
             (1 µm per pixel).</p>
           </section>
@@ -168,7 +170,7 @@
             and the red fall (its end): each is warped piecewise linearly so its landmarks sit at the mean positions, then they are averaged.
             Averaging without this would blur the transitions and lengthen G1/S. Each track is fitted with the template warped back onto its own
             landmarks, scaled and offset by least squares, and the fitted curve is normalised to 0–1; the measured points, shown faintly behind it,
-            are rescaled the same way. If the best fit would be upside down or explains less than a quarter of the variance (R² &lt; 0.25, e.g. a cell that barely grows a cilium), that channel is shown unfitted.
+            are rescaled the same way. If the best fit would be upside down or explains less than 60% of the variance (R² &lt; 0.6: a cell whose cycle differs from the average, or one that barely grows a cilium), that channel is shown unfitted, with its smoothed data and the phase calls made from it. Simulated and hand-tracked cells are fitted far better than this (R² 0.9 or more), so the bar mainly affects automatically tracked data.
             In this mode the phase calls are made on the fitted red and green curves with the same thresholds, so G1/S and the phase lengths follow
             the smooth curves rather than frame-to-frame noise. On simulated Fucci2a cells (true G1/S 1.5 h) this gives 1.9 h, against 2.8 h from
             the running mean.</p>
@@ -235,7 +237,7 @@
           <section>
             <h4>Lineage trees</h4>
             <p>Each founder's descendants are drawn against time, one row per cell, coloured frame by frame with the phase call (or the
-            normalised channels mixed as red, green and blue). Vertical lines join a mother's last frame to her daughters.</p>
+            normalised channels mixed as red, green and blue). Vertical lines join a mother's last frame to her daughters. Grey marks frames with no data inside a track, where the cell was lost and found again.</p>
           </section>
           <section>
             <h4>Simulator settings</h4>
@@ -296,6 +298,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612132000"></script>
+<script src="app.js?v=202612141500"></script>
 </body>
 </html>
