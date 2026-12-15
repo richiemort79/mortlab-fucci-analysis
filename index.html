@@ -98,6 +98,10 @@
           <div id="qCtl" hidden><div class="ctl"><label for="thrQ">p27K⁻ threshold (G0)</label><input type="number" id="thrQ" min="0" max="1" step="0.05" value="0.75"></div>
           <div class="ctl"><label for="qTop">p27K⁻ G0 level</label><input type="number" id="qTop" min="0" step="any" placeholder="auto"></div>
           <p class="hint">Raw p27K⁻ intensity of a quiescent nucleus (e.g. from a confluent control). Blank: the brightest 1% of the data, which is only right if some cells are in G0.</p></div>
+        </fieldset>
+        <fieldset>
+          <legend>Export</legend>
+          <button type="button" class="subbtn primary" id="mdfBtn" disabled title="Overlay the phase calls on the movie in ImageJ (MTrackJ)">Download MTrackJ overlay</button>
           <div class="ctl"><label for="theme">Plot background</label><select id="theme"><option value="dark">Dark</option><option value="light">White</option></select></div>
         </fieldset>
       </aside>
@@ -196,7 +200,7 @@
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
             <p>The phase fractions over time count, at each time point, how many tracked cells are in each call, as in the simulator's
             phase plot. These use every selected track, including incomplete ones, so they show the population at each moment rather than whole cycles.</p>
-            <p>To check the calls against the movie, <b>MTrackJ</b> on the calls-per-frame plot saves an MTrackJ data file for each image,
+            <p>To check the calls against the movie, <b>Download MTrackJ overlay</b> (under Export) saves an MTrackJ data file for each image,
             as the <i>Parse to mdf2</i> tool in Fucci_Tools does. Load it on the image in ImageJ with MTrackJ's Load. MTrackJ colours whole tracks,
             so each run of frames with one call is saved as a separate MTrackJ track in that call's colour. The numbers tie the runs of one cell together:
             each family is a <b>cluster</b> numbered as in the table (tracks 3, 3a, 3b… are cluster 3), and each <b>track</b> number is the cell's place in
@@ -300,6 +304,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612151200"></script>
+<script src="app.js?v=202612151500"></script>
 </body>
 </html>

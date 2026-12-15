@@ -510,7 +510,9 @@ function update() {
   render();
 }
 
+$('mdfBtn').addEventListener('click', () => exportCalls('mdf'));
 function render() {
+  $('mdfBtn').disabled = !tracks.length;
   if (!dirty.has(activeView)) return;
   dirty.delete(activeView);
   const el = $('v-' + activeView);
@@ -1115,7 +1117,7 @@ function viewPhases(el) {
     card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
-    card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button><button type="button" class="mini" data-export="mdf" title="MTrackJ data file: overlay the calls on the movie in ImageJ">MTrackJ</button>` + figTools('pRaster', 'Phase_calls'), raster) +
+    card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button>` + figTools('pRaster', 'Phase_calls'), raster) +
     card('Per track', S.complete ? 'complete cycles only (✓ on the traces)' : 'durations are only cycle phases for complete cycles: tick Complete cycles only', csvTool('phaseTracks'), perTrack);
 }
 
