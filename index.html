@@ -198,9 +198,11 @@
             phase plot. These use every selected track, including incomplete ones, so they show the population at each moment rather than whole cycles.</p>
             <p>To check the calls against the movie, <b>MTrackJ</b> on the calls-per-frame plot saves an MTrackJ data file for each image,
             as the <i>Parse to mdf2</i> tool in Fucci_Tools does. Load it on the image in ImageJ with MTrackJ's Load. MTrackJ colours whole tracks,
-            so each run of frames with one call is saved as a separate MTrackJ track in that call's colour, with one cluster per call in cycle order.
-            Coordinates are the results table's own pixels. <b>Calls CSV</b> lists every tracked point with its call and the MTrackJ track it belongs to,
-            which maps the numbered MTrackJ tracks back to the Fucci_Tools names.</p>
+            so each run of frames with one call is saved as a separate MTrackJ track in that call's colour. The numbers tie the runs of one cell together:
+            each family is a <b>cluster</b> numbered as in the table (tracks 3, 3a, 3b… are cluster 3), and each <b>track</b> number is the cell's place in
+            the family followed by the run number in the last digit. The founder is cell 1 and the daughters of cell <i>k</i> are 2<i>k</i> (a) and 2<i>k</i>+1 (b),
+            so in cluster 3, track 11 is the founder's first run, 21 is 3a's first and 32 is 3b's second. Coordinates are the results table's own pixels.
+            <b>Calls CSV</b> lists every tracked point with its call and its MTrackJ cluster and track.</p>
           </section>
           <section>
             <h4>Mean squared displacement</h4>
@@ -298,6 +300,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612141500"></script>
+<script src="app.js?v=202612151200"></script>
 </body>
 </html>

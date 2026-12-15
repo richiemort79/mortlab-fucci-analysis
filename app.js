@@ -668,55 +668,74 @@ document.addEventListener('click', e => {
 /* ---------------- phase calls for ImageJ ---------------- */
 // MTrackJ data file of the phase calls, to overlay on the movie (Plugins › Tracking › MTrackJ › Load). As the
 // "Parse to mdf2" tool in Fucci_Tools, but MTrackJ colours whole tracks, not points, so each run of frames with one
-// call becomes its own MTrackJ track, coloured like the plots, with one cluster per call. MTrackJ track ids are
-// integers: the calls CSV maps them back to the Fucci_Tools track names. Written in the MTrackJ 1.5.1 format, with
-// the display line MTrackJ itself saves. Coordinates are the table's own (pixels); frames must start at 1.
+// call becomes its own MTrackJ track, coloured like the plots. The numbers tie the runs back to the cells:
+//   cluster = the family (lineage), numbered as in the table (track 3, 3a, 3b … → cluster 3);
+//   track   = the cell's place in the family, then the run number in its last digit(s). The family founder is
+//             cell 1 and the daughters of cell k are 2k (a) and 2k+1 (b), so 3 → 1, 3a → 2, 3b → 3, 3aa → 4 …
+//   e.g. cluster 3, track 32 is 3b's second run (MTrackJ numbers tracks within each cluster and keeps the file's
+//   numbers on Load). Tracks whose names are not number + a/b letters get a cluster each. The calls CSV lists the
+//   cluster and track of every point. Written in the MTrackJ 1.5.1 format, with the display line MTrackJ itself
+//   saves. Coordinates are the table's own (pixels); frames must start at 1.
 const MDF_HEAD = ['MTrackJ 1.5.1 Data File', 'Displaying true true true 1 2 0 0 100 10 0 0 0 2 1 12 0 true false false false'];
 function callRuns() {
   const ph = PHASES[S.scheme], keys = [...ph.map(p => p[0]), '-'];
-  const out = new Map();   // image → { off, runs: { call: [{ t, i, j }] } }
+  const out = new Map();   // image → { off, fams: Map(cluster → runs), dig }
   for (const t of tracks) {
     if (!out.has(t.image)) out.set(t.image, { list: [] });
     out.get(t.image).list.push(t);
   }
-  let id = 0;
   for (const [, g] of out) {
     const f0 = Math.min(...g.list.map(t => t.frames[0]));
     g.off = f0 < 1 ? 1 - f0 : 0;   // TrackMate frames start at 0
-    g.runs = Object.fromEntries(keys.map(k => [k, []]));
-    const all = [];
+    const all = [], used = new Set();
+    let extra = 0, maxRun = 1;
     for (const t of g.list) {
+      const m = /^(\d+)([ab]*)$/.exec(String(t.name).trim());
+      if (m) used.add(+m[1]);
       const c = i => t.calls ? t.calls[i] : '-';
+      const runs = [];
       for (let i = 0; i < t.n;) {
         let j = i;
         while (j + 1 < t.n && c(j + 1) === c(i)) j++;
-        all.push({ t, i, j, c: c(i) });
+        runs.push({ t, i, j, c: c(i), m });
         i = j + 1;
       }
+      runs.forEach((r, k) => { r.seg = k + 1; all.push(r); });
+      maxRun = Math.max(maxRun, runs.length);
     }
-    for (const k of keys) for (const r of all.filter(r => r.c === k)) { r.id = ++id; g.runs[k].push(r); }
+    const top = Math.max(0, ...used);
+    g.dig = String(maxRun).length;
+    g.fams = new Map();
+    const cellOf = new Map();
+    for (const r of all) {
+      let fam, cell;
+      if (r.m) { fam = +r.m[1]; cell = [...r.m[2]].reduce((k, l) => 2 * k + (l === 'b' ? 1 : 0), 1); }
+      else { if (!cellOf.has(r.t)) cellOf.set(r.t, top + ++extra); fam = cellOf.get(r.t); cell = 1; }
+      r.cluster = fam; r.id = cell * 10 ** g.dig + r.seg;
+      if (!g.fams.has(fam)) g.fams.set(fam, []);
+      g.fams.get(fam).push(r);
+    }
+    for (const rs of g.fams.values()) rs.sort((p, q) => p.id - q.id);
   }
   return { ph, keys, out };
 }
 function exportCalls(kind) {
-  const { ph, keys, out } = callRuns(), hex = c => (c === '-' ? '#ffffff' : PAL.dark[CALL_COL[c]]).slice(1).toUpperCase();
+  const { ph, out } = callRuns(), hex = c => (c === '-' ? '#ffffff' : PAL.dark[CALL_COL[c]]).slice(1).toUpperCase();
   const nm = Object.fromEntries([...ph, ['-', 'not called']]);
   if (kind === 'calls') {
     const rows = [];
-    for (const [img, g] of out) for (const k of keys) for (const r of g.runs[k]) for (let i = r.i; i <= r.j; i++)
-      rows.push([img, r.t.name, r.t.mother, r.t.frames[i], r.t.px[i], r.t.py[i], k, nm[k], r.id]);
-    rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[3] - b[3]);
-    download('Phase_calls_per_frame.csv', toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', 'Call', 'Phase', 'MTrackJ_Track'], rows), 'text/csv');
+    for (const [img, g] of out) for (const rs of g.fams.values()) for (const r of rs) for (let i = r.i; i <= r.j; i++)
+      rows.push([img, r.t.name, r.t.mother, r.t.frames[i], r.t.px[i], r.t.py[i], r.c, nm[r.c], r.cluster, r.id]);
+    rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[8] - b[8] || a[9] - b[9] || a[3] - b[3]);
+    download('Phase_calls_per_frame.csv', toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', 'Call', 'Phase', 'MTrackJ_Cluster', 'MTrackJ_Track'], rows), 'text/csv');
     return;
   }
   for (const [img, g] of out) {
     const L = [...MDF_HEAD, 'Assembly 1 FFFFFF'];
-    let cl = 0;
-    for (const k of keys) {
-      if (!g.runs[k].length) continue;
-      L.push(`Cluster ${++cl} ${hex(k)}`);
-      for (const r of g.runs[k]) {
-        L.push(`Track ${r.id} ${hex(k)} true`);
+    for (const [fam, rs] of [...g.fams].sort((a, b) => a[0] - b[0])) {
+      L.push(`Cluster ${fam} FFFFFF`);
+      for (const r of rs) {
+        L.push(`Track ${r.id} ${hex(r.c)} true`);
         for (let i = r.i, p = 1; i <= r.j; i++, p++)
           L.push(`Point ${p} ${(+r.t.px[i]).toFixed(1)} ${(+r.t.py[i]).toFixed(1)} 1.0 ${(r.t.frames[i] + g.off).toFixed(1)} 1.0`);
       }
