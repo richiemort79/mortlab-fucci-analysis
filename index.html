@@ -76,6 +76,7 @@
           <legend>Channels</legend>
           <div class="chmap" id="chmap"></div>
           <p class="hint">Which results column holds each colour, as in the Fucci_Tools profile (0 = none). Tick to plot.</p>
+          <p class="hint" id="chNote" style="color:#ffb35c" hidden></p>
         </fieldset>
         <fieldset>
           <legend>Tracks</legend>
@@ -164,6 +165,9 @@
             <p>A channel that hardly changes in a track (a cell arrested in one phase, or a short track) would have its noise stretched to fill 0–1
             and be called as if it cycled. So a channel whose smoothed range is less than 6 × the track's own frame-to-frame noise is instead scaled
             to the whole dataset (its 1st to 99th percentile), as Fucci_Tools' diffusion macro does for its calls, and it is left out of the mean-cycle fit.</p>
+            <p>A channel with no signal in the whole dataset, such as the unused blue column of a two-colour reporter, holds only camera noise, which any
+            0–1 scale would turn into an apparent signal. If the smoothed values of all tracks together span less than 5 × the frame-to-frame noise, the channel is not
+            drawn, and a note appears under Channels. Red, green and Qucci's p27K⁻ are kept, with a warning, because the phase calls use them.</p>
             <p>For the interpolated plot every selected track is resampled to 100 points by linear interpolation, so time is a percentage of the
             track, and the tracks are averaged point by point. The band is the 95% confidence interval of the mean, 1.96 × SD / √<i>n</i>.
             As in Fucci_Tools, the mean is then rescaled to 0–1 (this can be
@@ -233,6 +237,10 @@
             confluence this agrees with the true G0 state in 99% of cell-frames. The time in each call is summed per track
             (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
             red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
+            <p>In the phase length plot each box spans the quartiles with a line at the median, the whiskers reach the furthest cell within 1.5 × the
+            interquartile range, and each point is one cell; with fewer than five cells only the points and median are drawn. The phases of the chosen reporter come first, in cycle order, and a phase
+            no cell shows is left out. The totals to the right of the dashed line are made from the same frames: G1 up to the green onset, S/G2/M from
+            it, and the whole track. As a percentage, each cell is divided by its own length from the start of its cycle.</p>
             <p>The phase fractions over time count, at each time point, how many tracked cells are in each call, as in the simulator's
             phase plot. These use every selected track, including incomplete ones, so they show the population at each moment rather than whole cycles.</p>
             <p>To check the calls against the movie, <b>Download MTrackJ overlay</b> (under Export) saves an MTrackJ data file for each image,
@@ -339,6 +347,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612261300"></script>
+<script src="app.js?v=202612261600"></script>
 </body>
 </html>

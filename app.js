@@ -347,11 +347,44 @@ function channelValues() {
 }
 const normText = () => ({ track: 'normalised per track', dataset: 'normalised to the whole dataset', image: 'normalised to each movie', none: 'raw' })[S.normBy] +
   (refInfo.on ? `, red and green ÷ ${ROLES.find(r => r.k === S.refCh).name.toLowerCase()} (${S.refBy === 'track' ? 'track median' : 'each time point'})` : '');
-function isFlat(a) {
-  if (a.length < 5) return false;
+// frame-to-frame noise (SD) of one track, from each point's distance to the middle of its neighbours
+function noiseSD(a) {
   const res = [];
   for (let i = 1; i < a.length - 1; i++) res.push(Math.abs(a[i] - (a[i - 1] + a[i + 1]) / 2));
-  const sigma = median(res) * 1.4826 / Math.sqrt(1.5);
+  return median(res) * 1.4826 / Math.sqrt(1.5);
+}
+// Channels with no signal in the whole dataset (e.g. the unused Ch1 of a two-colour reporter, which holds only camera
+// background): any 0–1 scale would stretch their noise into an apparent signal. A channel is empty if the smoothed values
+// of all tracks together (1st–99th percentile) span under 5 × the noise; background alone spans about 2.5 ×, and the
+// weakest real channel in the examples 11 ×. Empty channels are not drawn when normalised. Those the phase calls depend on
+// are kept, with a warning
+const EMPTY_SPAN = 5;
+let emptyCh = {};
+const callRole = k => k === 'red' || k === 'green' || pScaled(k);
+const hiddenCh = k => S.norm && !!emptyCh[k] && !callRole(k);
+function findEmpty() {
+  emptyCh = {};
+  const notes = [];
+  for (const r of ROLES) {
+    const c = S.ch[r.k];
+    if (!c || !tracks.length) continue;
+    const nm = `${r.name} (${chLabel(c)})`;
+    if (!chansPresent.has(c)) { if (S.plot[r.k]) notes.push(`${nm}: this table has no such column.`); continue; }
+    const T = tracks.filter(t => t.ch[c] && t.n >= 5 && t.ch[c].every(Number.isFinite));
+    if (!T.length) continue;
+    const v = T.flatMap(t => smooth(smooth(t.ch[c].slice()))).sort((a, b) => a - b);
+    const span = v[Math.floor(0.99 * (v.length - 1))] - v[Math.floor(0.01 * (v.length - 1))];
+    if (span > EMPTY_SPAN * median(T.map(t => noiseSD(t.ch[c])))) continue;
+    emptyCh[r.k] = true;
+    if (callRole(r.k)) notes.push(`${nm} does not change by more than its noise in this dataset, so phase calls that use it are not reliable.`);
+    else if (S.plot[r.k] && S.norm) notes.push(`${nm} does not change by more than its noise in this dataset, so it is not drawn. Set Normalise 0–1 to Off to see its raw values.`);
+  }
+  $('chNote').innerHTML = notes.map(esc).join('<br>');
+  $('chNote').hidden = !notes.length;
+}
+function isFlat(a) {
+  if (a.length < 5) return false;
+  const sigma = noiseSD(a);
   const b = smooth(smooth(a.slice()));
   return Math.max(...b) - Math.min(...b) < 6 * sigma;
 }
@@ -371,6 +404,7 @@ function processTrack(tr) {
   for (const r of ROLES) {
     const c = S.ch[r.k];
     if (!c || !tr.val[r.k]) continue;
+    if (hiddenCh(r.k)) continue;
     const rg = rangeOf(tr, r.k);
     tr.flat[r.k] = !!rg && isFlat(tr.val[r.k]);
     shared[r.k] = !!rg && (sharedNorm() || tr.flat[r.k]);
@@ -543,6 +577,7 @@ function update() {
   readSettings();
   $('qCtl').hidden = S.scheme !== 'qucci';
   qucciRange();
+  findEmpty();
   channelValues();
   datasetRanges();
   $('refCtl').hidden = !S.refCh;
@@ -579,6 +614,7 @@ function render() {
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 function sd(a) { if (a.length < 2) return NaN; const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); }
 function median(a) { const b = [...a].sort((x, y) => x - y), n = b.length; return n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2; }
+function quantile(a, p) { const b = [...a].sort((x, y) => x - y), h = p * (b.length - 1), i = Math.floor(h); return b[i] + (h - i) * ((b[i + 1] ?? b[i]) - b[i]); }
 function linfit(x, y) {
   const n = x.length, mx = mean(x), my = mean(y);
   let sxx = 0, sxy = 0, syy = 0;
@@ -630,7 +666,7 @@ function svgPlot(o) {
   const xf = X.tickFmt || tickLabel, yf = Y.tickFmt || tickLabel;
   for (const v of xt) { const p = sx(v); if (p < m.l - 0.5 || p > m.l + pw + 0.5) continue;
     P.push(`<line x1="${p}" x2="${p}" y1="${m.t}" y2="${m.t + ph}" stroke="${col('grid')}"/>`);
-    P.push(`<text x="${p}" y="${m.t + ph + (small ? 9 : 14)}" text-anchor="middle" fill="${col('sub')}">${esc(xf(v))}</text>`); }
+    P.push(`<text x="${p}" y="${m.t + ph + (small ? 9 : 14)}" text-anchor="middle" fill="${col('sub')}">${String(xf(v)).split('\n').map((q, i) => i ? `<tspan x="${p}" dy="1.25em">${esc(q)}</tspan>` : esc(q)).join('')}</text>`); }
   for (const v of yt) { const p = sy(v); if (p < m.t - 0.5 || p > m.t + ph + 0.5) continue;
     P.push(`<line x1="${m.l}" x2="${m.l + pw}" y1="${p}" y2="${p}" stroke="${col('grid')}"/>`);
     P.push(`<text x="${m.l - 4}" y="${p + fs * 0.35}" text-anchor="end" fill="${col('sub')}">${esc(yf(v))}</text>`); }
@@ -657,6 +693,12 @@ function svgPlot(o) {
         P.push(L.open ? `<circle cx="${sx(x).toFixed(2)}" cy="${sy(y).toFixed(2)}" r="${r}" fill="none" stroke="${L.cs ? L.cs[i] : c}" stroke-width="0.8"/>`
           : `<circle cx="${sx(x).toFixed(2)}" cy="${sy(y).toFixed(2)}" r="${r}" fill="${L.cs ? L.cs[i] : c}" fill-opacity="${L.op ?? 1}"/>`);
       });
+    } else if (L.boxes) {   // box and whiskers: [x, half-width, whisker low, Q1, median, Q3, whisker high, fill colour]; the lines are grey
+      for (const [x, hw, a, q1, md, q3, b, bc] of L.boxes) {
+        const l = (x0, y0, x1, y1, sw) => `<line x1="${sx(x0).toFixed(2)}" y1="${sy(y0).toFixed(2)}" x2="${sx(x1).toFixed(2)}" y2="${sy(y1).toFixed(2)}" stroke="${col('grey')}" stroke-width="${sw}"/>`;
+        P.push(`<rect x="${sx(x - hw).toFixed(2)}" y="${sy(q3).toFixed(2)}" width="${(sx(x + hw) - sx(x - hw)).toFixed(2)}" height="${Math.max(0.5, sy(q1) - sy(q3)).toFixed(2)}" fill="${bc}" fill-opacity="0.22" stroke="${col('grey')}" stroke-width="1.3"/>`,
+          l(x, q3, x, b, 1.3), l(x, q1, x, a, 1.3), l(x - hw / 2, b, x + hw / 2, b, 1.3), l(x - hw / 2, a, x + hw / 2, a, 1.3), l(x - hw, md, x + hw, md, 3));
+      }
     } else if (L.rects) {
       for (const [x0, x1, y0, y1, rc] of L.rects) {
         const a = sx(x0), b = sx(x1), ya = sy(y0), yb = sy(y1), top = Math.min(ya, yb);
@@ -803,7 +845,7 @@ function exportCalls(kind) {
 }
 
 const shortImg = s => s.length > 28 ? '…' + s.slice(-27) : s;
-const roleCols = () => ROLES.filter(r => S.plot[r.k] && S.ch[r.k]);
+const roleCols = () => ROLES.filter(r => S.plot[r.k] && S.ch[r.k] && !hiddenCh(r.k));
 function callKey() {
   return `<span class="callkey">${PHASES[S.scheme].map(([c, nm]) => `<span><i style="background:${col(CALL_COL[c])}"></i>${nm}</span>`).join('')}</span>`;
 }
@@ -1107,39 +1149,56 @@ function phaseStats() {
       onset: on < 0 ? NaN : (on - s0) * dtH, post: on < 0 ? NaN : (t.n - on) * dtH, total: t.dur };
   });
 }
+const PHV = { unit: 'h' };   // phase plot: hours, or % of the cycle
 function viewPhases(el) {
   if (!S.ch.red || !S.ch.green) { el.innerHTML = '<div class="panel empty">Phase calls need red and green channels: set them under Channels.</div>'; return; }
   const st = phaseStats();
   if (!st.length) { el.innerHTML = '<div class="panel empty">No selected tracks have red and green data.</div>'; return; }
   const ph = PHASES[S.scheme];
-  const cats = [...ph.map(([c, nm]) => ({ nm: `${nm}`, c: col(CALL_COL[c]), v: st.map(s => s.h[c]) })),
-    { nm: 'G1 (to green onset)', c: col('red'), v: st.map(s => s.onset).filter(Number.isFinite) },
-    { nm: 'S/G2/M (from onset)', c: col('green'), v: st.map(s => s.post).filter(Number.isFinite) },
-    { nm: 'Track length', c: col('fg'), v: st.map(s => s.total) }];
+  // the single phases in cycle order, then the totals made from them; k: value in hours for one track
+  const g1 = S.scheme === 'qucci' ? 'G0/G1' : 'G1';
+  const defs = [...ph.map(([c, nm]) => ({ nm, tick: `${nm}\n(${c === 'B' ? 'dim' : CALL_COL[c]})`, c: col(CALL_COL[c]), k: s => s.h[c], call: c })),
+    { nm: `${g1} (to green onset)`, tick: `All ${g1}\n(before green)`, c: col('red'), k: s => s.onset, total: true },
+    { nm: 'S/G2/M (from onset)', tick: 'All after G1\n(from green on)', c: col('green'), k: s => s.post, total: true },
+    { nm: 'Track length', tick: S.complete ? 'Whole cycle' : 'Track length', c: col('fg'), k: s => s.total, total: true }];
+  const cats = defs.map(d => ({ ...d, v: st.map(d.k).filter(Number.isFinite) }));
   const cilSt = st.filter(s => s.cil);
   const cilRows = cilSt.length ? [
     { nm: 'Cilium present (h)', c: col('cilia'), v: cilSt.map(s => s.cil.h) },
     { nm: 'Cilium appears (% of track)', c: col('cilia'), v: cilSt.map(s => s.cil.on).filter(Number.isFinite) },
     { nm: 'Cilium length (µm)', c: col('cilia'), v: cilSt.map(s => s.cil.len).filter(Number.isFinite) }].filter(k => k.v.length) : [];
-  const summary = `<table class="tbl"><thead><tr><th>Phase (h unless stated)</th><th>mean</th><th>SD</th><th>median</th><th>min</th><th>max</th><th>n</th></tr></thead><tbody>${[...cats, ...cilRows].map(k =>
-    `<tr><td><span class="dot" style="background:${k.c};width:8px;height:8px"></span> ${esc(k.nm)}</td><td>${fx(mean(k.v))}</td><td>${fx(sd(k.v))}</td><td>${fx(median(k.v))}</td><td>${fx(Math.min(...k.v))}</td><td>${fx(Math.max(...k.v))}</td><td>${k.v.length}</td></tr>`).join('')}</tbody></table>`;
-  CSV.phaseSum = { name: 'Phase_length_summary.csv', text: toCSV(['Phase', 'Mean_h', 'SD_h', 'Median_h', 'Min_h', 'Max_h', 'n'],
-    [...cats, ...cilRows].map(k => [k.nm, mean(k.v), sd(k.v), median(k.v), Math.min(...k.v), Math.max(...k.v), k.v.length])) };
+  const summary = `<table class="tbl"><thead><tr><th>Phase (h unless stated)</th><th>mean</th><th>SD</th><th>median</th><th>IQR</th><th>min</th><th>max</th><th>n</th></tr></thead><tbody>${[...cats, ...cilRows].map(k =>
+    `<tr><td><span class="dot" style="background:${k.c};width:8px;height:8px"></span> ${esc(k.nm)}</td><td>${fx(mean(k.v))}</td><td>${fx(sd(k.v))}</td><td>${fx(median(k.v))}</td><td>${k.v.length ? `${fx(quantile(k.v, 0.25))}–${fx(quantile(k.v, 0.75))}` : '–'}</td><td>${fx(Math.min(...k.v))}</td><td>${fx(Math.max(...k.v))}</td><td>${k.v.length}</td></tr>`).join('')}</tbody></table>`;
+  CSV.phaseSum = { name: 'Phase_length_summary.csv', text: toCSV(['Phase', 'Mean_h', 'SD_h', 'Median_h', 'Min_h', 'Max_h', 'n', 'Q1_h', 'Q3_h'],
+    [...cats, ...cilRows].map(k => [k.nm, mean(k.v), sd(k.v), median(k.v), Math.min(...k.v), Math.max(...k.v), k.v.length, k.v.length ? quantile(k.v, 0.25) : NaN, k.v.length ? quantile(k.v, 0.75) : NaN])) };
   CSV.phaseTracks = { name: 'Phase_lengths_per_track.csv', text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frames', ...ph.map(p => p[1] + '_h'), 'G1_to_onset_h', 'SG2M_from_onset_h', 'Leading_carryover_h', 'Track_h', 'Cilium_present_h', 'Cilium_onset_pct', 'Cilium_mean_length_um'],
     st.map(s => [s.t.image, s.t.name, s.t.mother, s.t.complete ? 1 : 0, s.t.n, ...ph.map(([c]) => s.h[c]), s.onset, s.post, s.carry, s.total, s.cil ? s.cil.h : NaN, s.cil ? s.cil.on : NaN, s.cil ? s.cil.len : NaN])) };
-  // strip plot: one column per category, points jittered, mean ± SD
-  const layers = [];
+  // box plot with every track as a point: the phases in cycle order, then, past a divider, the totals that overlap them.
+  // A phase no track shows (e.g. no-signal frames with Fucci(CA)) is left out. As % of the cycle each track is divided by
+  // its own length from the cycle start (first red or blue frame), so the phases add up to 100
+  const pct = PHV.unit === 'pct';
+  const cols = defs.filter(d => !(pct && d.nm === 'Track length') && (d.total || st.some(s => d.k(s) > 0)))
+    .map(d => ({ ...d, v: st.map(s => pct ? 100 * d.k(s) / (s.total - s.carry) : d.k(s)).filter(Number.isFinite) }));
+  const nPh = cols.filter(d => !d.total).length, xAt = i => i < nPh ? i : i + 0.4, xEnd = xAt(cols.length - 1) + 0.6;
+  const layers = [{ segs: [[nPh - 0.3, 0, nPh - 0.3, 1e6, col('axis')]], w: 1, dash: '4 3' }];
   let ymax = 0;
-  cats.forEach((k, i) => {
+  cols.forEach((k, i) => {
+    if (!k.v.length) return;
+    const x = xAt(i);
+    if (k.v.length >= 5) {   // quartiles of fewer cells mean little: those are shown as points and a median line
+      const q1 = quantile(k.v, 0.25), q3 = quantile(k.v, 0.75), w = 1.5 * (q3 - q1);
+      const inside = k.v.filter(v => v >= q1 - w && v <= q3 + w);
+      layers.push({ boxes: [[x, 0.3, Math.min(q1, ...inside), q1, median(k.v), q3, Math.max(q3, ...inside), k.c]] });
+    } else layers.push({ segs: [[x - 0.3, median(k.v), x + 0.3, median(k.v), col('grey')]], w: 3 });
     let seed = 1;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    layers.push({ pts: true, x: k.v.map(() => i + (rnd() - 0.5) * 0.5), y: k.v, c: k.c, r: 2.2, op: 0.55 });
-    const mu = mean(k.v), s = sd(k.v);
-    layers.push({ segs: [[i - 0.32, mu, i + 0.32, mu, col('fg')], [i, mu - s, i, mu + s, col('fg')]], w: 1.6 });
+    layers.push({ pts: true, x: k.v.map(() => x + (rnd() - 0.5) * 0.36), y: k.v, c: k.c, r: 2.2, op: 0.85 });
     ymax = Math.max(ymax, ...k.v);
   });
-  const strip = svgPlot({ id: 'pStrip', w: 820, h: 300, m: { b: 44 }, x: { min: -0.6, max: cats.length - 0.4, ticks: cats.map((_, i) => i), tickFmt: i => cats[i] ? cats[i].nm : '' },
-    y: { min: 0, max: ymax * 1.08 || 1, label: 'Duration (h)' }, layers });
+  const strip = svgPlot({ id: 'pStrip', w: 820, h: 340, m: { b: 48 }, x: { min: -0.6, max: xEnd, ticks: cols.map((_, i) => xAt(i)), tickFmt: x => { const i = cols.findIndex((_, j) => xAt(j) === x); return `${cols[i].tick}\nn = ${cols[i].v.length}`; } },
+    y: { min: 0, max: ymax * 1.08 || 1, label: pct ? 'Share of the cycle (%)' : 'Duration (h)' }, layers });
+  const phCtl = `<div class="ctlrow" style="margin-top:10px"><label>Show <select id="phUnit"><option value="h">hours</option><option value="pct">${S.complete ? '% of the cycle' : '% of the track'}</option></select></label>
+    <span class="sub">box: median and quartiles · whiskers: furthest within 1.5 × IQR · points: single cells · right of the dashed line: totals</span></div>`;
   // summary raster ("Summarise tracks plot"): one row per track, absolute time
   const dtH = S.dt / 60, rects = [];
   st.forEach((s, j) => s.t.calls.forEach((c, i) => rects.push([s.t.tAbs[i] - dtH / 2, s.t.tAbs[i] + dtH / 2, j + 0.1, j + 0.9, col(CALL_COL[c])])));
@@ -1171,11 +1230,13 @@ function viewPhases(el) {
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · ${normText()} · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Phase lengths', `${st.length} tracks · ${normText()} · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), phCtl + strip + summary) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button>` + figTools('pRaster', 'Phase_calls'), raster) +
     card('Per track', S.complete ? 'complete cycles only (✓ on the traces)' : 'durations are only cycle phases for complete cycles: tick Complete cycles only', csvTool('phaseTracks'), perTrack);
+  $('phUnit').value = PHV.unit;
+  $('phUnit').onchange = e => { PHV.unit = e.target.value; dirty.add('phases'); render(); };
 }
 
 /* ---------------- view: migration & MSD ---------------- */
