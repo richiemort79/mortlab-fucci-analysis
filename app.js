@@ -1149,6 +1149,26 @@ function phaseStats() {
       onset: on < 0 ? NaN : (on - s0) * dtH, post: on < 0 ? NaN : (t.n - on) * dtH, total: t.dur };
   });
 }
+// Beeswarm: sideways offsets (px) that set points at heights ys (px) side by side about the centre line, each as near to it
+// as it fits without touching those already placed (d apart). Where a row is wider than ±half, points share the space
+// as evenly as they can. No randomness, so the same data always give the same plot
+function swarm(ys, d, half) {
+  const out = new Array(ys.length), done = [];
+  const tries = [0];
+  for (let o = 0.5; o <= half; o += 0.5) tries.push(o, -o);
+  ys.map((y, i) => [y, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(([y, i], n) => {
+    const near = done.filter(q => y - q[1] < d);
+    let best = 0, gap = -1;
+    for (const t of tries) {
+      const o = n % 2 ? -t : t;   // alternate the side tried first, to keep the swarm even
+      const g = Math.min(d, ...near.map(q => Math.hypot(o - q[0], y - q[1])));
+      if (g > gap + 1e-9) { gap = g; best = o; }
+      if (g >= d - 1e-9) break;
+    }
+    out[i] = best; done.push([best, y]);
+  });
+  return out;
+}
 const PHV = { unit: 'h' };   // phase plot: hours, or % of the cycle
 function viewPhases(el) {
   if (!S.ch.red || !S.ch.green) { el.innerHTML = '<div class="panel empty">Phase calls need red and green channels: set them under Channels.</div>'; return; }
@@ -1181,7 +1201,8 @@ function viewPhases(el) {
     .map(d => ({ ...d, v: st.map(s => pct ? 100 * d.k(s) / (s.total - s.carry) : d.k(s)).filter(Number.isFinite) }));
   const nPh = cols.filter(d => !d.total).length, xAt = i => i < nPh ? i : i + 0.4, xEnd = xAt(cols.length - 1) + 0.6;
   const layers = [{ segs: [[nPh - 0.3, 0, nPh - 0.3, 1e6, col('axis')]], w: 1, dash: '4 3' }];
-  let ymax = 0;
+  const ymax = Math.max(0, ...cols.flatMap(k => k.v)) * 1.08 || 1;
+  const W = 820, H = 340, mB = 48, pxX = (W - 64) / (xEnd + 0.6), yLow = -0.015 * ymax, pxY = (H - 10 - mB) / (ymax - yLow);   // px per column and per unit, for the swarm; yLow leaves room for points at 0
   cols.forEach((k, i) => {
     if (!k.v.length) return;
     const x = xAt(i);
@@ -1190,13 +1211,11 @@ function viewPhases(el) {
       const inside = k.v.filter(v => v >= q1 - w && v <= q3 + w);
       layers.push({ boxes: [[x, 0.3, Math.min(q1, ...inside), q1, median(k.v), q3, Math.max(q3, ...inside), k.c]] });
     } else layers.push({ segs: [[x - 0.3, median(k.v), x + 0.3, median(k.v), col('grey')]], w: 3 });
-    let seed = 1;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    layers.push({ pts: true, x: k.v.map(() => x + (rnd() - 0.5) * 0.36), y: k.v, c: k.c, r: 2.2, op: 0.85 });
-    ymax = Math.max(ymax, ...k.v);
+    const r = k.v.length > 150 ? 1.6 : 2.3, off = swarm(k.v.map(v => v * pxY), 2 * r + 0.6, 0.27 * pxX);
+    layers.push({ pts: true, x: off.map(o => x + o / pxX), y: k.v, c: k.c, r, op: 0.9 });
   });
-  const strip = svgPlot({ id: 'pStrip', w: 820, h: 340, m: { b: 48 }, x: { min: -0.6, max: xEnd, ticks: cols.map((_, i) => xAt(i)), tickFmt: x => { const i = cols.findIndex((_, j) => xAt(j) === x); return `${cols[i].tick}\nn = ${cols[i].v.length}`; } },
-    y: { min: 0, max: ymax * 1.08 || 1, label: pct ? 'Share of the cycle (%)' : 'Duration (h)' }, layers });
+  const strip = svgPlot({ id: 'pStrip', w: W, h: H, m: { b: mB }, x: { min: -0.6, max: xEnd, ticks: cols.map((_, i) => xAt(i)), tickFmt: x => { const i = cols.findIndex((_, j) => xAt(j) === x); return `${cols[i].tick}\nn = ${cols[i].v.length}`; } },
+    y: { min: yLow, max: ymax, label: pct ? 'Share of the cycle (%)' : 'Duration (h)' }, layers });
   const phCtl = `<div class="ctlrow" style="margin-top:10px"><label>Show <select id="phUnit"><option value="h">hours</option><option value="pct">${S.complete ? '% of the cycle' : '% of the track'}</option></select></label>
     <span class="sub">box: median and quartiles · whiskers: furthest within 1.5 × IQR · points: single cells · right of the dashed line: totals</span></div>`;
   // summary raster ("Summarise tracks plot"): one row per track, absolute time
