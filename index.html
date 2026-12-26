@@ -91,7 +91,13 @@
           <legend>Processing</legend>
           <div class="ctl"><label for="smoothP">Smoothing passes (plots)</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
           <div class="ctl"><label for="smoothMode">Trace curves</label><select id="smoothMode"><option value="fit" selected>Fit to mean cycle</option><option value="mean">Running mean</option></select></div>
-          <div class="ctl check"><input type="checkbox" id="norm" checked><label for="norm">Normalise each track 0–1</label></div>
+          <div class="ctl"><label for="normBy">Normalise 0–1</label><select id="normBy"><option value="track">Each track</option><option value="dataset">Whole dataset</option><option value="image">Each movie</option><option value="none">Off (raw)</option></select></div>
+          <p class="hint">Each track suits complete cycles. Use Whole dataset if some cells may not cycle, or Each movie if brightness also differs between movies.</p>
+          <div class="ctl"><label for="refCh">Divide red and green by</label><select id="refCh"><option value="">Nothing</option><option value="cyan">Cyan (blue)</option><option value="fred">Far-red</option></select></div>
+          <div id="refCtl" hidden><div class="ctl"><label for="refBy">Reference value</label><select id="refBy"><option value="track">Track median</option><option value="frame">Each time point</option></select></div>
+          <div class="ctl"><label for="bg">Background intensity</label><input type="number" id="bg" min="0" step="any" value="0"></div>
+          <p class="hint">For a marker in every nucleus, such as H2B. Track median corrects differences between cells, so it mainly matters with Whole dataset or Each movie. Each time point divides by the reference in the same frame, so it also corrects focus and bleaching, but only if the marker is constant through the cycle. Background: the intensity where there are no cells.</p></div>
+          <p class="hint" id="refNote" style="color:#ffb35c" hidden></p>
           <div class="ctl"><label for="smoothC">Smoothing passes (calls)</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
           <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
           <div class="ctl"><label for="thrG">Green threshold</label><input type="number" id="thrG" min="0" max="1" step="0.05" value="0.2"></div>
@@ -164,6 +170,35 @@
             switched off). For Arl13b data the cilia length is plotted (dashed); for other reporters the blue channel shows a histone or p27 marker.
             Speed, the frame-to-frame displacement divided by the time step, can be shown too: newly divided cells often move fastest
             (<a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al., 2023</a>).</p>
+          </section>
+          <section>
+            <h4>Choosing a normalisation</h4>
+            <p><i>Normalise 0–1</i> (under Processing) sets the scale used for the traces and the phase calls:</p>
+            <p><b>Each track</b> (default): the track's own minimum and maximum. For complete cycles, where every cell passes through its lowest and
+            highest level. A cell seen for only part of a cycle is stretched to fill 0–1 and can be miscalled.<br>
+            <b>Whole dataset</b>: one scale per channel for every loaded track, the 1st to 99th percentile of all its values, clipped to 0–1. For mixed
+            populations, where some cells are arrested or only partly tracked. It assumes cells are about equally bright, and that the data include both
+            low and high cells in each channel.<br>
+            <b>Each movie</b>: the same, within each <code>Image_ID</code>. For movies that differ in brightness; it assumes each has a similar mix of cells.<br>
+            <b>Off</b>: the traces show intensities; the phase calls are still made on the per-track scale.</p>
+            <p>On the dataset and movie scales the fitted curves are not stretched back to 0–1, nor is the interpolated mean unless you tick it, and the
+            thresholds are fractions of the shared range: 0.2 is 20% of the way from the lowest to the highest cells. Check the calls against the
+            movie, and adjust the thresholds if G1/S looks too short or too long. Qucci's p27K⁻ always has its own dataset scale.</p>
+          </section>
+          <section>
+            <h4>Dividing by a reference channel</h4>
+            <p><i>Divide red and green by</i> corrects for how brightly each cell is labelled, using a marker present in every nucleus in the cyan or
+            far-red channel. It is done before smoothing and normalising:</p>
+            <div class="eq"><i>I</i>′(<i>t</i>) = <i>m</i> × (<i>I</i>(<i>t</i>) − <i>bg</i>) / (<i>C</i> − <i>bg</i>)</div>
+            <p><i>bg</i> is the background intensity, measured where there are no cells, and <i>m</i> is the median of the reference over the dataset, less
+            background: one constant, which keeps the values in intensity units. <i>C</i> is the reference value:</p>
+            <p><b>Track median</b> (default): one number per cell. It corrects differences between cells and leaves the shape of the curves alone, so it
+            only matters with <i>Each track</i> for channels that hardly change, which use the dataset scale. If the marker rises through the cycle, cells tracked only in G1 and only in G2 get different corrections.<br>
+            <b>Each time point</b>: the reference in the same frame, so red ÷ cyan at each point. It also corrects changes over time that affect both
+            channels equally, such as focus, but any change of the marker through the cycle is carried into red and green.</p>
+            <p>Histone markers may not be constant: in the simulator H2B and H1.0 roughly double through the cycle. <i>C</i> − <i>bg</i> is never taken as less
+            than 10% of <i>m</i>, so a frame where the nucleus is lost does not spike. Cyan cannot be the reference for Qucci (p27K⁻) or Arl13b (the cilium).
+            The complete-cycle test, the p27K⁻ G0 call and the simulator noise estimate use the undivided intensities.</p>
           </section>
           <section>
             <h4>Fitting traces to the mean cycle</h4>
@@ -304,6 +339,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612151500"></script>
+<script src="app.js?v=202612261300"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@ Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University
 ## What it does
 | Tab | What you get |
 |---|---|
-| **Intensity traces** | One plot per track: each channel smoothed and normalised 0–1 as in Fucci_Tools, with a strip showing the phase call at every frame. By default each track is fitted to the mean cycle, aligned on its own G1/S, giving smooth curves; the phase calls then come from the fitted curves. A plain running mean is the alternative. Click a plot to enlarge it. |
+| **Intensity traces** | One plot per track: each channel smoothed and normalised 0–1 (per track as in Fucci_Tools, or on a scale shared by the dataset or movie), with a strip showing the phase call at every frame. By default each track is fitted to the mean cycle, aligned on its own G1/S, giving smooth curves; the phase calls then come from the fitted curves. A plain running mean is the alternative. Click a plot to enlarge it. |
 | **Interpolated cycle** | Each track is resampled to 100 points (% of the track), then the tracks are averaged and the mean rescaled to 0–1, giving a mean ± 95% CI per channel. Arl13b data shows the cilia length; other reporters show the blue channel (histone or p27 markers). Speed through the cycle is optional. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
 | **Phase lengths** | Calls each frame red, yellow, green or blue from thresholds on the smoothed red and green channels, then sums the time in each phase per track. Shows a summary table, a strip plot, the fraction of cells in each phase over time (as in the simulator) and a calls-per-frame raster. The calls can be saved as an MTrackJ file (one track per run of frames with one call, in the call colour) to overlay on the movie in ImageJ, and as a per-frame CSV. |
 | **Migration & MSD** | Time-ensemble MSD (Charsooghi et al. 2011). MSD is averaged for each time window (the lag: how many frames apart two positions are); the fit starts at a 2-frame window and stops where the MSD first decreases. *D* = slope / 4 with an intercept; α comes from the log–log slope. Also shows pair counts, origin-zeroed tracks coloured by phase, and per-track accumulated and Euclidean distance, speed, persistence (Euclidean / accumulated), *D*, α and Hurst exponent *H* = α/2 (from each track's own time-averaged MSD). |
@@ -57,6 +57,34 @@ The simulated sets were exported at 20 min frames with 5% noise; the reporter is
 | `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 4 founders, 82 tracks |
 | `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 2 founders, 106 tracks; grown to confluence, so cells enter G0 |
 | `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 4 founders, 78 tracks, with cilia lengths |
+
+## Normalisation
+Two settings under **Processing** control how intensities are scaled before the traces are drawn and the phases called.
+
+**Normalise 0–1** sets the scale:
+
+| Setting | Scale | Use it for |
+|---|---|---|
+| **Each track** (default) | The track's own minimum to maximum | Complete cycles |
+| **Whole dataset** | 1st–99th percentile of each channel over every loaded track | Mixed populations: arrested, non-cycling or partly tracked cells |
+| **Each movie** | The same, within each `Image_ID` | Movies that differ in brightness but have a similar mix of cells |
+| **Off (raw)** | None; phase calls still use the per-track scale | Looking at the measured intensities |
+
+On the dataset and movie scales the red and green thresholds are fractions of the shared range, so check the calls against the movie (**Download MTrackJ overlay**) and adjust them if needed.
+
+**Divide red and green by** corrects for differences in labelling, using a marker present in every nucleus in the cyan or far-red channel. The background you enter (the intensity where there are no cells) is subtracted from both channels first. The **Reference value** is either:
+- **Track median** (default): one value per cell. Corrects differences between cells without changing the shape of their curves, so with **Each track** it only matters for channels that hardly change, which are always put on the dataset scale.
+- **Each time point**: red ÷ reference in the same frame. Also corrects shared changes over time such as focus, but only suits a marker that is constant through the cycle.
+
+Histone markers may not be constant: H2B and H1.0 roughly double through the cycle in the simulator. Cyan cannot be the reference for Qucci (p27K⁻) or Arl13b-Fucci2a (the cilium).
+
+As a guide to what to expect, tracks from the example data were cut to 8 h pieces and their phase calls (running mean) compared with those of the full tracks:
+
+| Example | Each track | Whole dataset | Each movie |
+|---|---|---|---|
+| Fucci(SA), simulated | 89% | 95% | 95% |
+| H2B-Fucci(SA), simulated | 87% | 95% | 95% |
+| Arl13b-Fucci2a, tracked cells | 80% | 88% | 91% |
 
 ## Links
 `?example=tracked`, or a reporter (`sa`, `h2bsa`, `ca`, `h1ca`, `qucci`, `arl`) for the simulated sets, loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:

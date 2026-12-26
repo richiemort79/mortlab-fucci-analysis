@@ -253,7 +253,7 @@ function readSettings() {
   S = {
     dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value, scheme: SCHEME[$('preset').value] || 'sa', thrQ: num('thrQ', 0.75), qTop: num('qTop', NaN),
     useM: $('useM').checked, useD: $('useD').checked, complete: $('complete').checked, minLen: Math.max(2, num('minLen', 5)),
-    smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('norm').checked, smoothMode: $('smoothMode').value,
+    smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('normBy').value !== 'none', normBy: $('normBy').value, refCh: $('refCh').value, refBy: $('refBy').value, bg: Math.max(0, num('bg', 0)), smoothMode: $('smoothMode').value,
     smoothC: Math.max(0, Math.round(num('smoothC', 10))), thrR: num('thrR', 0.2), thrG: num('thrG', 0.2),
     theme: $('theme').value, ch: {}, plot: {},
   };
@@ -289,16 +289,64 @@ function resample(a, n) {
 // its lightly smoothed range is under 6 × the track's own frame-to-frame noise (a cycling cell's range is many times its
 // noise, however bright it is); a flat channel is put on the dataset's scale (1st–99th percentile of all its values)
 // instead, as fucci_diffusion.ijm normalises its calls over the whole dataset.
-let dsRange = {};
+// The same shared scale can be chosen for every track (Normalise: whole dataset, or each movie), for mixed populations in
+// which some cells never cycle: per-track scaling needs each track to span the channel's full range.
+let dsRange = {};   // role → Map(group → [low, high]); the group is the movie when normalising by movie, otherwise ''
+const sharedNorm = () => S.normBy === 'dataset' || S.normBy === 'image';
+const rangeOf = (tr, k) => dsRange[k] && dsRange[k].get(S.normBy === 'image' ? tr.image : '');
 function datasetRanges() {
   dsRange = {};
-  for (const c of new Set(Object.values(S.ch).filter(Boolean))) {
-    const v = tracks.flatMap(t => t.ch[c] || []).filter(Number.isFinite).sort((a, b) => a - b);
-    if (v.length < 2) continue;
-    const lo = v[Math.floor(0.01 * (v.length - 1))], hi = v[Math.floor(0.99 * (v.length - 1))];
-    if (hi > lo) dsRange[c] = [lo, hi];
+  for (const r of ROLES) {
+    const groups = new Map();
+    for (const t of tracks) {
+      if (!t.val[r.k]) continue;
+      const g = S.normBy === 'image' ? t.image : '';
+      if (!groups.has(g)) groups.set(g, []);
+      const v = groups.get(g);
+      for (const x of t.val[r.k]) if (Number.isFinite(x)) v.push(x);
+    }
+    dsRange[r.k] = new Map();
+    for (const [g, v] of groups) {
+      if (v.length < 2) continue;
+      v.sort((a, b) => a - b);
+      const lo = v[Math.floor(0.01 * (v.length - 1))], hi = v[Math.floor(0.99 * (v.length - 1))];
+      if (hi > lo) dsRange[r.k].set(g, [lo, hi]);
+    }
   }
 }
+// Reference channel: red and green divided by a marker present in every nucleus (e.g. H2B), after subtracting the camera
+// background from both, and multiplied by the reference's dataset median so the values stay in intensity units. "Each
+// time point" also corrects changes over time (focus, bleaching) but carries any change of the marker through the cycle into
+// red and green; "track median" only corrects differences between cells. The reference is never
+// taken as less than 10% of its dataset median, so a frame where it is lost does not blow up.
+let refInfo = { on: false, why: '' };
+function channelValues() {
+  refInfo = { on: false, why: '' };
+  for (const t of tracks) {
+    t.val = {};
+    for (const r of ROLES) { const c = S.ch[r.k]; if (c && t.ch[c]) t.val[r.k] = t.ch[c]; }
+  }
+  const k = S.refCh, c = S.ch[k];
+  if (!k || !tracks.length) return;
+  if (k === 'cyan' && (S.scheme === 'qucci' || S.preset === 'arl')) {
+    refInfo.why = `The blue channel is ${S.preset === 'arl' ? 'the cilium' : 'p27K⁻'} with this reporter, not a constant marker, so it is not used as a reference.`; return;
+  }
+  const v = c ? tracks.flatMap(t => t.ch[c] || []).filter(Number.isFinite).map(x => x - S.bg) : [];
+  if (!v.length) { refInfo.why = 'No column is set for the reference under Channels, so no reference is used.'; return; }
+  const med = median(v);
+  if (!(med > 0)) { refInfo.why = 'The background is above the typical reference intensity, so no reference is used.'; return; }
+  refInfo.on = true;
+  for (const t of tracks) {
+    if (!t.ch[c]) continue;
+    const ok = t.ch[c].filter(Number.isFinite), tm = ok.length ? median(ok) : med + S.bg;
+    let f = t.ch[c].map(x => (Number.isFinite(x) ? x : tm) - S.bg);
+    if (S.refBy === 'track') f.fill(tm - S.bg);   // otherwise each time point is divided by its own reference value
+    f = f.map(x => med / Math.max(x, 0.1 * med));
+    for (const q of ['red', 'green']) if (t.val[q] && q !== k) t.val[q] = t.val[q].map((x, i) => (x - S.bg) * f[i]);
+  }
+}
+const normText = () => ({ track: 'normalised per track', dataset: 'normalised to the whole dataset', image: 'normalised to each movie', none: 'raw' })[S.normBy] +
+  (refInfo.on ? `, red and green ÷ ${ROLES.find(r => r.k === S.refCh).name.toLowerCase()} (${S.refBy === 'track' ? 'track median' : 'each time point'})` : '');
 function isFlat(a) {
   if (a.length < 5) return false;
   const res = [];
@@ -307,8 +355,7 @@ function isFlat(a) {
   const b = smooth(smooth(a.slice()));
   return Math.max(...b) - Math.min(...b) < 6 * sigma;
 }
-function dsScale(a, c) {
-  const [lo, hi] = dsRange[c];
+function dsScale(a, [lo, hi]) {
   for (let i = 0; i < a.length; i++) a[i] = Math.max(0, Math.min(1, (a[i] - lo) / (hi - lo)));
   return a;
 }
@@ -320,25 +367,28 @@ function processTrack(tr) {
   tr.dur = tr.n * dtH;                                      // frames × time step
   tr.xu = tr.px.map(v => v * S.cal); tr.yu = tr.py.map(v => v * S.cal);
   tr.prof = {}; tr.flat = {};
+  const shared = {};   // channels on the shared scale: all of them if chosen, otherwise only the flat ones
   for (const r of ROLES) {
     const c = S.ch[r.k];
-    if (!c || !tr.ch[c]) continue;
-    tr.flat[r.k] = !!dsRange[c] && isFlat(tr.ch[c]);
+    if (!c || !tr.val[r.k]) continue;
+    const rg = rangeOf(tr, r.k);
+    tr.flat[r.k] = !!rg && isFlat(tr.val[r.k]);
+    shared[r.k] = !!rg && (sharedNorm() || tr.flat[r.k]);
     // Qucci p27K⁻ stays on the dataset scale (1 = G0 level), as for the G0 calls: normalising it per track would lift
     // every cycling cell's mid-G1 peak to 1
     if (S.norm && pScaled(r.k)) { tr.prof[r.k] = qucciQ(tr); continue; }
-    const a = tr.ch[c].slice();
+    const a = tr.val[r.k].slice();
     for (let p = 0; p < S.smoothP; p++) smooth(a);
-    if (S.norm) tr.flat[r.k] ? dsScale(a, c) : normalise(a);
+    if (S.norm) shared[r.k] ? dsScale(a, rg) : normalise(a);
     tr.prof[r.k] = a;
   }
   // phase calls, as fucci_call_plot.ijm: smooth + renormalise red and green repeatedly, then threshold
   tr.calls = null;
   const cr = S.ch.red, cg = S.ch.green;
   if (cr && cg && tr.ch[cr] && tr.ch[cg]) {
-    const R = tr.ch[cr].slice(), G = tr.ch[cg].slice(), fR = tr.flat.red, fG = tr.flat.green;
-    if (fR) dsScale(R, cr);   // a flat channel is scaled once, to the dataset, and only smoothed after that
-    if (fG) dsScale(G, cg);
+    const R = tr.val.red.slice(), G = tr.val.green.slice(), fR = shared.red, fG = shared.green;
+    if (fR) dsScale(R, rangeOf(tr, 'red'));   // a channel on the shared scale is scaled once and only smoothed after that
+    if (fG) dsScale(G, rangeOf(tr, 'green'));
     if (!S.smoothC) { if (!fR) normalise(R); if (!fG) normalise(G); }
     for (let p = 0; p < S.smoothC; p++) { smooth(R); smooth(G); if (!fR) normalise(R); if (!fG) normalise(G); }
     tr.q = qucciQ(tr);
@@ -472,7 +522,7 @@ function computeFits() {
       // the template must describe the track: an inverted or poor fit (R² < FIT_MIN_R2) is shown unfitted
       if (!(lf.slope > 0) || !(lf.r2 >= FIT_MIN_R2)) { (t.unfit = t.unfit || []).push(k); continue; }
       let f = x.map(v => lf.icpt + lf.slope * v), pts = y;
-      if (S.norm) {   // normalise after fitting: the fitted curve spans 0–1, and the points get the same rescaling
+      if (S.norm && !sharedNorm()) {   // normalise after fitting: the fitted curve spans 0–1, and the points get the same rescaling
         const lo = Math.min(...f), d = Math.max(...f) - lo;
         if (d > 0) { f = f.map(v => (v - lo) / d); pts = y.map(v => (v - lo) / d); }
       }
@@ -481,7 +531,8 @@ function computeFits() {
     // with fitted traces, the phase calls (and so G1/S and the phase lengths) come from the fitted red and green
     // curves; the warp above used the onset from the smoothed-data calls
     if (t.fit.red && t.fit.green) {
-      t.calls = callFrames(normalise(t.fit.red.slice()), normalise(t.fit.green.slice()), t.q);
+      const own = a => sharedNorm() ? a : normalise(a.slice());   // on a shared scale the levels are kept
+      t.calls = callFrames(own(t.fit.red), own(t.fit.green), t.q);
       t.callsFitted = true;
       setOnset(t);
     }
@@ -492,7 +543,11 @@ function update() {
   readSettings();
   $('qCtl').hidden = S.scheme !== 'qucci';
   qucciRange();
+  channelValues();
   datasetRanges();
+  $('refCtl').hidden = !S.refCh;
+  $('refNote').textContent = refInfo.why;
+  $('refNote').hidden = !refInfo.why;
   for (const t of tracks) processTrack(t);
   selectTracks();
   computeFits();
@@ -804,7 +859,7 @@ function viewTraces(el) {
     Tracks ${page * PAGE + 1}–${Math.min(sel.length, (page + 1) * PAGE)} of ${sel.length}
     <button type="button" class="mini" id="pgNext" ${page < nP - 1 ? '' : 'disabled'}>Next ›</button></div>` : '';
   const key = roleCols().map(r => `<span><i style="background:${col(r.k)}"></i>${r.name} (${chLabel(S.ch[r.k])})</span>`).join('');
-  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${S.norm ? 'normalised' : 'raw'}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'}${S.smoothMode === 'fit' ? ', fitted to the mean cycle' : ''} · click a plot to enlarge`,
+  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${normText()}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'}${S.smoothMode === 'fit' ? ', fitted to the mean cycle' : ''} · click a plot to enlarge`,
     csvTool('traces'),
     `<div class="ctlrow"><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase call' + (S.smoothMode === 'fit' ? ' (from fitted curves)' : '') + '</span> ' + callKey() : ''}</div>
      ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (mother)' : ''}${t.complete ? ' ✓' : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
@@ -828,8 +883,10 @@ function meanCI(rowsArr) {
   }
   return { m, lo, hi, n };
 }
-const INT = { renorm: true, speed: false };
+// renorm: null = automatic: on, as Fucci_Tools, except on a shared scale, where it would hide the levels just kept
+const INT = { renorm: null, speed: false };
 function viewInterp(el) {
+  const renorm = INT.renorm ?? !sharedNorm();
   const NP = 100, use = sel.filter(t => t.n >= 2), roles = roleCols(), xs = [...Array(NP).keys()];
   if (!use.length) { el.innerHTML = '<div class="panel empty">No tracks selected.</div>'; return; }
   const per = {}, layers = [], legend = [], meanRows = xs.map(i => [i]);
@@ -838,7 +895,7 @@ function viewInterp(el) {
     if (!arr.length) continue;
     per[r.k] = arr;
     const s = meanCI(arr);
-    if (INT.renorm && !pScaled(r.k)) {   // as Fucci_Tools: rescale the mean to 0–1 after averaging (the CI scales with it)
+    if (renorm && !pScaled(r.k)) {   // as Fucci_Tools: rescale the mean to 0–1 after averaging (the CI scales with it)
       const lo = Math.min(...s.m), d = Math.max(...s.m) - lo || 1;
       for (const a of [s.m, s.lo, s.hi]) for (let i = 0; i < a.length; i++) a[i] = (a[i] - lo) / d;
     }
@@ -857,15 +914,15 @@ function viewInterp(el) {
   CSV.interpMean = { name: 'Interpolated_Mean_CI.csv',
     text: toCSV(['Int_Time', ...Object.keys(per).flatMap(k2 => [ROLES.find(r => r.k === k2).name + '_mean', ROLES.find(r => r.k === k2).name + '_CI95']), 'Speed_mean', 'Speed_CI95'], meanRows) };
   let ymax = 1.02;
-  if (INT.renorm) for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite) .map(v => v * 1.02));
-  if (!S.norm && !INT.renorm) { ymax = 0; for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite)); ymax *= 1.05; }
+  if (renorm) for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite) .map(v => v * 1.02));
+  if (!S.norm && !renorm) { ymax = 0; for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite)); ymax *= 1.05; }
   const sMax = Math.max(1e-9, ...ss.hi.filter(Number.isFinite)) * 1.08;
   el.innerHTML =
     card('Interpolated plot', `mean ± 95% CI of ${use.length} tracks, each resampled to 100 points`, csvTool('interp', 'Per-track CSV') + csvTool('interpMean', 'Mean CSV') + figTools('pInterp', 'Interpolated_Plot'),
-      `<div class="ctlrow"><label><input type="checkbox" id="iRenorm" ${INT.renorm ? 'checked' : ''}> normalise the mean 0–1 after averaging</label>
+      `<div class="ctlrow"><label><input type="checkbox" id="iRenorm" ${renorm ? 'checked' : ''}> normalise the mean 0–1 after averaging</label>
        <label><input type="checkbox" id="iSpeed" ${INT.speed ? 'checked' : ''}> show speed</label></div>` +
       svgPlot({ id: 'pInterp', w: 820, h: 340, x: { min: 0, max: 99, label: 'Time (% of track)' },
-        y: { min: Math.min(0, ...layers.filter(L => L.lo).flatMap(L => L.lo.filter(Number.isFinite))), max: ymax, label: INT.renorm || S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
+        y: { min: Math.min(0, ...layers.filter(L => L.lo).flatMap(L => L.lo.filter(Number.isFinite))), max: ymax, label: renorm || S.norm ? 'Normalised intensity' : 'Mean intensity' }, layers, legend })) +
     (!INT.speed ? '' : card('Speed through the cycle', 'frame-to-frame speed, mean ± 95% CI', figTools('pSpeed', 'Interpolated_Speed'),
       svgPlot({ id: 'pSpeed', w: 820, h: 240, x: { min: 0, max: 99, label: 'Time (% of track)' }, y: { min: 0, max: sMax, label: 'Speed (µm/h)' },
         layers: [{ band: true, x: xs, lo: ss.lo, hi: ss.hi, c: col('accent') }, { line: true, x: xs, y: ss.m, c: col('accent'), w: 1.8 }] })));
@@ -1114,7 +1171,7 @@ function viewPhases(el) {
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
+    card('Phase lengths', `${st.length} tracks · ${normText()} · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), summary + strip) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button>` + figTools('pRaster', 'Phase_calls'), raster) +
