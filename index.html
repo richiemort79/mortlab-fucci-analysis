@@ -6,7 +6,7 @@
 <title>Fucci Analysis – The Mort Lab</title>
 <link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
 <!-- bump ?v=202612132100 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
-<link rel="stylesheet" href="style.css?v=202612132100">
+<link rel="stylesheet" href="style.css?v=202612261800">
 </head>
 <body>
 <header class="site-header">
@@ -138,192 +138,110 @@
     <div class="below">
       <details class="about">
         <summary>About the analysis</summary>
-        <div class="about-grid">
+        <div class="about-cols">
           <section>
             <h4>Input</h4>
-            <p>The <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> results table: one row per
-            cell per frame with columns <code>Image_ID, Track, Mother?, Frame, X, Y, Ch1_Mean … Ch5_Mean</code>. Comma- or tab-separated files both work,
-            extra columns (such as the cilia measurements) are ignored, and several files can be loaded together (tracks are kept apart by
-            <code>Image_ID</code>, or by file name if that column is missing). A Manual Tracking table (<code>Track, Slice, X, Y</code>) is enough
-            for the migration analysis.</p>
-            <p>Track names follow the Fucci_Tools convention: a founder <code>1</code> (Mother? = 1) divides into daughters <code>1a</code> and
-            <code>1b</code>; the simulator continues the pattern (<code>1aa</code>, <code>1ab</code>, …). A track's parent is its name minus the last
-            letter. <i>Complete cycles</i> were followed from one division to the next. Where the table follows lineages past the first daughters (as the
-            simulator does) these are tracks with both a mother and daughters in the table. In a Fucci_Tools table only founders and their daughters are
-            tracked, and the daughters are followed to their own mitosis, but the click marking it can be a frame early or late and cytokinesis is not always
-            reached; a daughter counts as complete if Geminin (green, smoothed once) in its last four frames is within 80% of its peak over the last 60% of
-            the track, i.e. the track reaches late G2/M. Tables from the <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage
-            tool</a> carry a <code>Complete_Cycle</code> column (1 or 0) with that tool's own verdict, after its checks on each division, the cell's
-            length and its passage through G1; when the column is there it is used as it stands. A cilia <code>Length</code> column, if present, is read too.
-            Simulator files are named <code>FucciSim_&lt;reporter&gt;_&lt;interval&gt;min</code>, so the time step and reporter are set automatically
-            (1 µm per pixel).</p>
+            <p>A <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> results table (<a href="https://doi.org/10.1007/978-1-0716-1538-6_21" target="_blank" rel="noopener">Van Kerckvoorde et al., 2021</a>), comma- or tab-separated, with one row per cell per frame:
+            <code>Image_ID, Track, Mother?, Frame, X, Y, Ch1_Mean…</code> A cilia <code>Length</code> column is read if present. <code>Track, Slice, X, Y</code> is enough for migration.</p>
+            <p>Founder <code>1</code> divides into <code>1a</code> and <code>1b</code>, then <code>1aa</code>, <code>1ab</code>…</p>
+            <p><b>Complete cycles</b> (✓) run from one division to the next: a cell with a mother and daughters in the table. Where only first daughters were
+            tracked, a daughter counts if Geminin in her last four frames is within 80% of its late-cycle peak. A <code>Complete_Cycle</code> column from the
+            <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage tool</a> overrides both.</p>
           </section>
           <section>
-            <h4>Intensity traces and the interpolated cycle</h4>
-            <p>As in Fucci_Tools, each channel is smoothed with a three-point running mean and scaled to 0–1 within the track:</p>
-            <div class="eq"><i>Î</i>(<i>t</i>) = (<i>I</i>(<i>t</i>) − min <i>I</i>) / (max <i>I</i> − min <i>I</i>)</div>
-            <p>A channel that hardly changes in a track (a cell arrested in one phase, or a short track) would have its noise stretched to fill 0–1
-            and be called as if it cycled. So a channel whose smoothed range is less than 6 × the track's own frame-to-frame noise is instead scaled
-            to the whole dataset (its 1st to 99th percentile), as Fucci_Tools' diffusion macro does for its calls, and it is left out of the mean-cycle fit.</p>
-            <p>A channel with no signal in the whole dataset, such as the unused blue column of a two-colour reporter, holds only camera noise, which any
-            0–1 scale would turn into an apparent signal. If the smoothed values of all tracks together span less than 5 × the frame-to-frame noise, the channel is not
-            drawn, and a note appears under Channels. Red, green and Qucci's p27K⁻ are kept, with a warning, because the phase calls use them.</p>
-            <p>For the interpolated plot every selected track is resampled to 100 points by linear interpolation, so time is a percentage of the
-            track, and the tracks are averaged point by point. The band is the 95% confidence interval of the mean, 1.96 × SD / √<i>n</i>.
-            As in Fucci_Tools, the mean is then rescaled to 0–1 (this can be
-            switched off). For Arl13b data the cilia length is plotted (dashed); for other reporters the blue channel shows a histone or p27 marker.
-            Speed, the frame-to-frame displacement divided by the time step, can be shown too: newly divided cells often move fastest
-            (<a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al., 2023</a>).</p>
+            <h4>Normalisation</h4>
+            <p>Each channel is smoothed (three-point running mean), then scaled 0–1:</p>
+            <ul>
+              <li><b>Each track</b>: its own minimum to maximum. Best for complete cycles.</li>
+              <li><b>Whole dataset</b>: 1st–99th percentile of all tracks. Best when some cells don't cycle or are only partly tracked; assumes similar brightness between cells.</li>
+              <li><b>Each movie</b>: the same within each <code>Image_ID</code>, for movies that differ in brightness.</li>
+              <li><b>Off</b>: raw traces; phase calls still use the per-track scale.</li>
+            </ul>
+            <p>On the dataset and movie scales a threshold of 0.2 means 20% of the shared range, so check the calls against the movie.</p>
+            <p>With <i>Each track</i>, a channel that hardly changes in a track (range under 6 × its noise) uses the dataset scale, so noise is not mistaken for
+            cycling. A channel with no signal in the whole dataset (range under 5 × noise) is not drawn.</p>
           </section>
           <section>
-            <h4>Choosing a normalisation</h4>
-            <p><i>Normalise 0–1</i> (under Processing) sets the scale used for the traces and the phase calls:</p>
-            <p><b>Each track</b> (default): the track's own minimum and maximum. For complete cycles, where every cell passes through its lowest and
-            highest level. A cell seen for only part of a cycle is stretched to fill 0–1 and can be miscalled.<br>
-            <b>Whole dataset</b>: one scale per channel for every loaded track, the 1st to 99th percentile of all its values, clipped to 0–1. For mixed
-            populations, where some cells are arrested or only partly tracked. It assumes cells are about equally bright, and that the data include both
-            low and high cells in each channel.<br>
-            <b>Each movie</b>: the same, within each <code>Image_ID</code>. For movies that differ in brightness; it assumes each has a similar mix of cells.<br>
-            <b>Off</b>: the traces show intensities; the phase calls are still made on the per-track scale.</p>
-            <p>On the dataset and movie scales the fitted curves are not stretched back to 0–1, nor is the interpolated mean unless you tick it, and the
-            thresholds are fractions of the shared range: 0.2 is 20% of the way from the lowest to the highest cells. Check the calls against the
-            movie, and adjust the thresholds if G1/S looks too short or too long. Qucci's p27K⁻ always has its own dataset scale.</p>
-          </section>
-          <section>
-            <h4>Dividing by a reference channel</h4>
-            <p><i>Divide red and green by</i> corrects for how brightly each cell is labelled, using a marker present in every nucleus in the cyan or
-            far-red channel. It is done before smoothing and normalising:</p>
-            <div class="eq"><i>I</i>′(<i>t</i>) = <i>m</i> × (<i>I</i>(<i>t</i>) − <i>bg</i>) / (<i>C</i> − <i>bg</i>)</div>
-            <p><i>bg</i> is the background intensity, measured where there are no cells, and <i>m</i> is the median of the reference over the dataset, less
-            background: one constant, which keeps the values in intensity units. <i>C</i> is the reference value:</p>
-            <p><b>Track median</b> (default): one number per cell. It corrects differences between cells and leaves the shape of the curves alone, so it
-            only matters with <i>Each track</i> for channels that hardly change, which use the dataset scale. If the marker rises through the cycle, cells tracked only in G1 and only in G2 get different corrections.<br>
-            <b>Each time point</b>: the reference in the same frame, so red ÷ cyan at each point. It also corrects changes over time that affect both
-            channels equally, such as focus, but any change of the marker through the cycle is carried into red and green.</p>
-            <p>Histone markers may not be constant: in the simulator H2B and H1.0 roughly double through the cycle. <i>C</i> − <i>bg</i> is never taken as less
-            than 10% of <i>m</i>, so a frame where the nucleus is lost does not spike. Cyan cannot be the reference for Qucci (p27K⁻) or Arl13b (the cilium).
-            The complete-cycle test, the p27K⁻ G0 call and the simulator noise estimate use the undivided intensities.</p>
-          </section>
-          <section>
-            <h4>Fitting traces to the mean cycle</h4>
-            <p>By default (<i>Trace curves: Fit to mean cycle</i>) the page fits each channel of each complete cycle with a template made from the
-            selected complete cycles. Tracks that start or end part-way through a cycle (founders, or cells still cycling when the movie ends)
-            are not fitted, since they cannot be matched to a whole cycle, and keep their smoothed traces; if no track is a complete cycle,
-            every selected track is used. The tracks are first registered on two landmarks from their own phase calls, the green onset (start of the yellow)
-            and the red fall (its end): each is warped piecewise linearly so its landmarks sit at the mean positions, then they are averaged.
-            Averaging without this would blur the transitions and lengthen G1/S. Each track is fitted with the template warped back onto its own
-            landmarks, scaled and offset by least squares, and the fitted curve is normalised to 0–1; the measured points, shown faintly behind it,
-            are rescaled the same way. If the best fit would be upside down or explains less than 60% of the variance (R² &lt; 0.6: a cell whose cycle differs from the average, or one that barely grows a cilium), that channel is shown unfitted, with its smoothed data and the phase calls made from it. Simulated and hand-tracked cells are fitted far better than this (R² 0.9 or more), so the bar mainly affects automatically tracked data.
-            In this mode the phase calls are made on the fitted red and green curves with the same thresholds, so G1/S and the phase lengths follow
-            the smooth curves rather than frame-to-frame noise. On simulated Fucci2a cells (true G1/S 1.5 h) this gives 1.9 h, against 2.8 h from
-            the running mean.</p>
+            <h4>Dividing by a reference</h4>
+            <p>Corrects red and green for labelling brightness, using a nuclear marker <i>C</i> in the cyan or far-red channel:</p>
+            <div class="eq"><i>I</i>′ = <i>m</i> (<i>I</i> − <i>bg</i>) / (<i>C</i> − <i>bg</i>)</div>
+            <p><i>bg</i> is the intensity where there are no cells; <i>m</i> is a constant, the dataset median of <i>C</i> − <i>bg</i>. <i>C</i> − <i>bg</i> is never taken below 10% of <i>m</i>.</p>
+            <ul>
+              <li><b>Track median</b>: one value per cell. Corrects differences between cells; use it with the dataset or movie scale.</li>
+              <li><b>Each time point</b>: also corrects focus, but the marker must be constant through the cycle. H2B and H1.0 double in the simulator.</li>
+            </ul>
           </section>
           <section>
             <h4>Phase calls</h4>
-            <p>Red and green are smoothed and renormalised repeatedly (10 passes by default), then every
-            frame is called from two thresholds (0.2 by default):</p>
-            <div class="eq">red &gt; θ<sub>R</sub>, green &lt; θ<sub>G</sub> → <span style="color:#ff5a5a">red</span> &nbsp;·&nbsp;
-              both &gt; θ → <span style="color:#ffdc32">yellow</span> &nbsp;·&nbsp; green only → <span style="color:#4cdc4c">green</span> &nbsp;·&nbsp;
-              neither → <span style="color:#7d8cff">blue</span></div>
-            <p>With Fucci2a / Fucci(SA), red is G1, yellow the G1/S transition and green S/G2/M; blue frames are the dim early G1 after division.
-            With Fucci(CA), hCdt1 is degraded through S, so green alone is S and yellow is G2/M. The reporter list matches the simulator: H2B-Fucci(SA) and Arl13b-Fucci2a are called as Fucci(SA), and
-            H1.0-Fucci(CA) as Fucci(CA), since their third channel does not change the calls. Qucci adds G0 (<span style="color:#ebebeb">white</span>):
-            p27K⁻-Cerulean (the cyan channel) is high in quiescent cells, which also hold hCdt1. The cyan channel is smoothed lightly (as the plotted traces) and scaled
-            from 0 to 1 over the whole dataset rather than per track, so the p27 peak of cycling cells in mid-G1 stays below G0. The top of the scale is
-            the <b>p27K⁻ G0 level</b> if you give one (the raw intensity of a quiescent nucleus, e.g. from a confluent control), otherwise the
-            99th percentile of the data. The automatic scale is only right if some cells are quiescent: without them the mid-G1 peaks set the top
-            and are called G0; frames above the p27K⁻ threshold (0.75 by default, midway between the simulator's mid-G1 peak of 0.5 and G0 at 1) are called G0 whatever red and green show. The plots show p27K⁻ on the same scale (1 = the G0 level, with the threshold as a dashed line), not normalised per track,
-            and it is not fitted to the mean cycle or rescaled after averaging, so a cycling cell's mid-G1 peak stays visibly below G0. On a simulated Qucci culture grown to
-            confluence this agrees with the true G0 state in 99% of cell-frames. The time in each call is summed per track
-            (frames × time step). A daughter often starts green with Geminin left over from her mother, so the cycle is counted from the first
-            red or blue frame; the G1/S transition is the first yellow or green frame after that.</p>
-            <p>In the phase length plot each box spans the quartiles with a line at the median, the whiskers reach the furthest cell within 1.5 × the
-            interquartile range, and each point is one cell; with fewer than five cells only the points and median are drawn. The phases of the chosen reporter come first, in cycle order, and a phase
-            no cell shows is left out. The totals to the right of the dashed line are made from the same frames: G1 up to the green onset, S/G2/M from
-            it, and the whole track. As a percentage, each cell is divided by its own length from the start of its cycle.</p>
-            <p>The phase fractions over time count, at each time point, how many tracked cells are in each call, as in the simulator's
-            phase plot. These use every selected track, including incomplete ones, so they show the population at each moment rather than whole cycles.</p>
-            <p>To check the calls against the movie, <b>Download MTrackJ overlay</b> (under Export) saves an MTrackJ data file for each image,
-            as the <i>Parse to mdf2</i> tool in Fucci_Tools does. Load it on the image in ImageJ with MTrackJ's Load. MTrackJ colours whole tracks,
-            so each run of frames with one call is saved as a separate MTrackJ track in that call's colour. The numbers tie the runs of one cell together:
-            each family is a <b>cluster</b> numbered as in the table (tracks 3, 3a, 3b… are cluster 3), and each <b>track</b> number is the cell's place in
-            the family followed by the run number in the last digit. The founder is cell 1 and the daughters of cell <i>k</i> are 2<i>k</i> (a) and 2<i>k</i>+1 (b),
-            so in cluster 3, track 11 is the founder's first run, 21 is 3a's first and 32 is 3b's second. Coordinates are the results table's own pixels.
-            <b>Calls CSV</b> lists every tracked point with its call and its MTrackJ cluster and track.</p>
+            <p>Red and green are smoothed again (10 passes), then each frame is called from two thresholds (0.2):</p>
+            <table class="tbl keytbl"><thead><tr><th></th><th>Fucci(SA), <a href="https://doi.org/10.4161/15384101.2015.945381" target="_blank" rel="noopener" title="Mort et al., 2014">Fucci2a</a></th><th>Fucci(CA), Qucci</th></tr></thead><tbody>
+              <tr><td><i style="background:#7d8cff"></i>neither</td><td>early G1</td><td>no signal</td></tr>
+              <tr><td><i style="background:#ff5a5a"></i>red only</td><td>G1</td><td>G1</td></tr>
+              <tr><td><i style="background:#ffdc32"></i>both</td><td>G1/S</td><td>G2/M</td></tr>
+              <tr><td><i style="background:#4cdc4c"></i>green only</td><td>S/G2/M</td><td>S</td></tr>
+              <tr><td><i style="background:#ebebeb"></i>p27K⁻ high</td><td>–</td><td>G0 (Qucci)</td></tr></tbody></table>
+            <p><b>G0</b> is p27K⁻ above 0.75 on its own dataset scale. The top of that scale is the G0 level you enter, or the 99th percentile, which is only right if some cells are in G0.</p>
           </section>
           <section>
-            <h4>Mean squared displacement</h4>
-            <p>The time-ensemble average of <a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">Charsooghi et al. (2011)</a>.
-            The <b>time window</b> (the lag, τ) is how far apart in time two positions of the same cell are: a window of <i>u</i> frames is
-            <i>u</i> × the time step, so with 20 min frames a window of 2 frames is 40 min. For each window, every pair of positions that far apart
-            in each track is taken, the squared distance the cell moved between them is averaged over all the pairs, and that is the MSD for the window.
-            Short windows have many pairs; long windows only come from long tracks, so they have few pairs and are noisier.</p>
-            <div class="eq">MSD(<i>u</i>Δ<i>t</i>) = (1/<i>N<sub>u</sub></i>) Σ<sub><i>k</i>,<i>i</i></sub> |<b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i> + <i>u</i>Δ<i>t</i>) − <b>r</b><sub><i>k</i></sub>(<i>t<sub>i</sub></i>)|²</div>
-            <p>The fit starts at a window of 2 frames and keeps adding windows while the MSD is larger than at the one before
-            (2 frames is compared with 1), stopping at the first that is not, where the long windows become too noisy to trust (or you can set the range).
-            Windows are counted in frames, so a gap in a track is not treated as one step. The fit is a straight line
-            MSD = 4<i>D</i>τ + <i>b</i>, so <i>D</i> = slope / 4; <i>b</i> ≈ 4σ² absorbs localisation error. The anomalous exponent α is the slope
-            of log MSD against log τ over the same range (α = 1 for a random walk; the simulator's fractional Brownian motion has α = 2<i>H</i>), so the Hurst exponent is <i>H</i> = α/2.
-            <i>H</i> = 0.5 is a random walk, above 0.5 persistent and below 0.5 anti-persistent. The per-track table repeats the fit on each track's own
-            time-averaged MSD, from the fit start up to a quarter of the track length (at least three windows), giving <i>D</i>, α and <i>H</i> per cell.</p>
-            <p>The per-track table also gives the <b>accumulated distance</b> (the total length of the track, summed frame to frame), the
-            <b>Euclidean distance</b> (the straight line from the first position to the last), the mean speed (accumulated distance / time) and the
-            <b>persistence</b>, Euclidean / accumulated: 1 for a cell moving in a straight line, near 0 for one wandering back and forth.</p>
+            <h4>Fit to mean cycle</h4>
+            <p>Complete cycles are aligned on the start and end of the G1/S overlap (green on, red off) and averaged. That mean is fitted to each cell by least
+            squares, and the phases are called from the fitted curves. Cells that fit poorly (R² &lt; 0.6) and incomplete cycles keep their smoothed data.</p>
+            <p><b>Cilia length</b> gets its own curve in each cell, not the mean cycle's shape: it steps from 0 to the mean of the first three lengths, smooths out
+            changes faster than about 8 h after that, and stops at the last measured frame, because a cilium can be lost between two frames. In the interpolated cycle, cells are lined up on the
+            appearance and loss of their cilium, and the mean is drawn between the median times of the two.
+            With <i>Each track</i>, 1 is the cell's plateau length (the mean of the longest half of its curve), so a curve can pass 1.</p>
+            <p>On simulated Fucci2a cells with a 1.5 h G1/S, this measures 1.9 h; the running mean gives 2.8 h.</p>
+          </section>
+          <section>
+            <h4>Interpolated cycle</h4>
+            <p>Each track is resampled to 100 points and averaged: mean ± 95% CI (1.96 × SD / √<i>n</i>). The mean is then rescaled to 0–1, as in Fucci_Tools, except on the dataset and movie scales.</p>
+          </section>
+          <section>
+            <h4>Phase lengths</h4>
+            <p>Frames in each call × the time step, counted from the first red or blue frame because daughters often start with leftover Geminin. Boxes show the median and
+            quartiles, whiskers reach the furthest cell within 1.5 × IQR, and dots are cells. Totals right of the dashed line overlap the phases.</p>
+            <p><b>Phase fractions</b> use every track, complete or not. Look for G0 there: arrested cells never complete a cycle.</p>
+          </section>
+          <section>
+            <h4>MTrackJ overlay</h4>
+            <p>Load the file in ImageJ with MTrackJ to check calls against the movie. Each run of one call is a coloured track. The cluster is the family; the track number
+            is the cell (founder 1, a = 2, b = 3, aa = 4…) followed by the run. In cluster 3, track 32 is the second run of 3b. <b>Calls CSV</b> lists every point.</p>
+          </section>
+          <section>
+            <h4>Migration &amp; MSD</h4>
+            <p>Squared displacement averaged over every pair of positions <i>u</i> frames apart, in all tracks (<a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">Charsooghi et al., 2011</a>):</p>
+            <div class="eq">MSD(τ) = 4<i>D</i>τ + <i>b</i></div>
+            <p>The fit starts at 2 frames and stops where the MSD first fails to rise. <i>b</i> absorbs localisation error. α is the log–log slope and the Hurst exponent <i>H</i> = α/2:
+            0.5 is a random walk, higher is persistent. Per-cell values use windows up to a quarter of the track.</p>
+            <p><b>Persistence</b> is straight-line ÷ total distance: 1 is a straight path.</p>
           </section>
           <section>
             <h4>Around division</h4>
-            <p>As in Fig 1 of <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al. (2023)</a>,
-            every division in the data is lined up at mitosis: time 0 is the mother's last frame, the mother is followed back from it and
-            both daughters forward. This uses every mother with daughters in the table, whichever tracks are selected. A daughter's first step is measured from where her
-            mother divided, so it includes the separation at cytokinesis. The plots show, at each time point, the mean ± 95% CI of the speed,
-            the distance from the division site and the persistence (straight-line distance ÷ distance travelled, to or from division; 1 is a straight path),
-            with the mother in blue and the daughters in orange.</p>
-            <p>As in the paper's Fig 1F–G, a time-ensemble MSD is made for 3 h windows: the mother's last 3 h, the daughters' first 3 h and the 3 h after,
-            and cells not seen to divide. In a Fucci_Tools table those are tracks named with a number only (e.g. 12) that have no daughters (12a, 12b), and their whole tracks are used.
-            Squared displacements are pooled across tracks at each lag, and <i>D</i> is a quarter of the slope of MSD against lag up to 1.5 h
-            (MSD = 4<i>D</i>τ). The bands and the CI of <i>D</i> come from resampling the tracks 400 times.</p>
+            <p>Every division aligned at the mother's last frame, whichever tracks are selected, as in <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al. (2023)</a>, Fig 1.
+            Curves are mean ± 95% CI; a daughter's first step includes the separation at cytokinesis. <i>D</i> comes from 3 h windows, using lags up to 1.5 h, with CIs from resampling tracks 400 times.
+            Cells <i>not seen to divide</i> are founders without daughters.</p>
           </section>
           <section>
             <h4>Lineage trees</h4>
-            <p>Each founder's descendants are drawn against time, one row per cell, coloured frame by frame with the phase call (or the
-            normalised channels mixed as red, green and blue). Vertical lines join a mother's last frame to her daughters. Grey marks frames with no data inside a track, where the cell was lost and found again.</p>
+            <p>One row per cell, coloured by phase call or channel mix. Grey marks frames where the cell was lost.</p>
           </section>
           <section>
             <h4>Simulator settings</h4>
-            <p>Estimates of the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a>'s settings from your tracks,
-            so a simulation can be tuned to your cells. <b>Open in the simulator</b> starts it with them, recording tracks, so you can
-            export its tracks and compare them here.</p>
-            <p>Phase durations are the mean time in each phase call over complete cycles. Fucci(SA)-type reporters show S and G2/M both
-            green, so that time is split in the simulator's default ratio (6.5 : 4). Fucci(CA) and Qucci show G1/S and S both green,
-            split 1.5 : 6.5.</p>
-            <p>The simulator moves cells so that the mean squared displacement (MSD) is 4D·τ<sup>2H</sup>, with τ in hours. The
-            motility coefficient D and the Hurst exponent H come from a log–log fit of the MSD pooled over all tracks, from 1 h to a
-            quarter of the median track: H is half the slope and D a quarter of the MSD at 1 h. This D is in µm²/h. It is not the D of
-            the Migration tab, which is a straight-line fit in µm²/min. Crowding slows cells, so D from a dense culture is lower than
-            the free motility the simulator uses, and H reads low too.</p>
-            <p>To correct for this, give the confluence while the cells were tracked (the % of the dish area covered by cells; the
-            simulator shows it as Confluence). The correction comes from the simulator itself: cells were held at confluences from 2%
-            to 82% with true D 10–200 µm²/h and H 0.5–0.9, tracked for 24 h and measured as here, and the page finds the free D and H
-            whose measurement matches yours. Tested on fresh runs at other values, it recovers D within 5% and H within 0.01.
-            At 50% confluence a free cell's D reads about 30–40% low, and at 80% about 50–70% low; faster cells are slowed less.
-            It assumes your cells crowd as the simulator's do, so treat it as a first estimate and check by simulating at your
-            density.</p>
-            <p>The fast migration after birth is how much further daughters move per frame in their first hour than 8–20 h after
-            birth (the extra speed), and how long that lasts. Measurement noise is the jitter of red and green between neighbouring
-            frames, as a % of each track's range; it is approximate.</p>
-            <p>On the simulator's own tracks, the estimates come back within about 10% of the settings used. The fast migration after
-            birth is within about 30%.</p>
+            <p>Estimates for tuning the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a> to your cells, usually within 10% on its own tracks (30% for fast migration after birth).</p>
+            <ul>
+              <li><b>Phases</b>: means over complete cycles. Phases that share a colour are split in the simulator's default ratio.</li>
+              <li><b>Motility</b>: MSD = 4<i>D</i>τ<sup>2<i>H</i></sup>, fitted from 1 h to a quarter of the median track. This <i>D</i> (µm²/h) is not the one under Migration (µm²/min, straight-line fit).</li>
+              <li><b>Crowding</b> slows cells: at 50% confluence <i>D</i> reads 30–40% low. Enter the confluence to correct it, using a calibration from the simulator (2–82%).</li>
+              <li><b>After birth</b>: daughters' extra movement compared with 8–20 h later.</li>
+              <li><b>Noise</b>: frame-to-frame jitter of red and green; approximate.</li>
+            </ul>
           </section>
         </div>
-        <p class="ref">References: Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate translational and rotational
-          diffusion coefficients of a single particle. <i>Comput Phys Commun</i> 182: 400–408.
-          <a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">doi:10.1016/j.cpc.2010.09.017</a> ·
-          Ford MJ, Yeyati PL, Mali GR, <i>et al.</i>, Mill P, Mort RL (2018). A cell/cilia cycle biosensor for single-cell kinetics reveals persistence
-          of cilia after G1/S transition is a general property in cells and mice. <i>Dev Cell</i> 47: 509–523.
-          <a href="https://doi.org/10.1016/j.devcel.2018.10.027" target="_blank" rel="noopener">doi:10.1016/j.devcel.2018.10.027</a> ·
-          Riddell J, Noureen SR, Sedda L, <i>et al.</i>, Yates CA, Mort RL, Headon DJ (2023). Rapid mechanosensitive migration and dispersal of newly
-          divided mesenchymal cells aid their recruitment into dermal condensates. <i>PLoS Biol</i> 21: e3002316.
-          <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">doi:10.1371/journal.pbio.3002316</a></p>
+        <p class="ref">Charsooghi <i>et al.</i> (2011) <i>Comput Phys Commun</i> 182: 400–408, <a href="https://doi.org/10.1016/j.cpc.2010.09.017" target="_blank" rel="noopener">doi:10.1016/j.cpc.2010.09.017</a> ·
+          Ford <i>et al.</i> (2018) <i>Dev Cell</i> 47: 509–523, <a href="https://doi.org/10.1016/j.devcel.2018.10.027" target="_blank" rel="noopener">doi:10.1016/j.devcel.2018.10.027</a> ·
+          Mort <i>et al.</i> (2014) <i>Cell Cycle</i> 13: 2681–2696, <a href="https://doi.org/10.4161/15384101.2015.945381" target="_blank" rel="noopener">doi:10.4161/15384101.2015.945381</a> ·
+          Riddell <i>et al.</i> (2023) <i>PLoS Biol</i> 21: e3002316, <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">doi:10.1371/journal.pbio.3002316</a> ·
+          Van Kerckvoorde <i>et al.</i> (2021) <i>Methods Mol Biol</i> 2329: 291–309, <a href="https://doi.org/10.1007/978-1-0716-1538-6_21" target="_blank" rel="noopener">doi:10.1007/978-1-0716-1538-6_21</a></p>
       </details>
     </div>
   </div>
@@ -347,6 +265,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612261700"></script>
+<script src="app.js?v=202612271300"></script>
 </body>
 </html>

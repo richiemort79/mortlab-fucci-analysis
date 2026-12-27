@@ -266,6 +266,20 @@ function smooth(a) {
   for (let j = 1; j < a.length - 1; j++) a[j] = (a[j - 1] + a[j] + a[j + 1]) / 3;
   return a;
 }
+// Cilia length: 0 means no cilium, and a cilium can appear or be lost (disassembled or shed) between two frames. Each stretch
+// with a cilium is smoothed on its own, so those steps stay where they were measured
+function smoothCilia(a, passes) {
+  for (let i = 0; i < a.length;) {
+    if (!(a[i] > 0)) { i++; continue; }
+    let j = i;
+    while (j < a.length && a[j] > 0) j++;
+    const run = a.slice(i, j);
+    for (let p = 0; p < passes; p++) smooth(run);
+    for (let q = i; q < j; q++) a[q] = run[q - i];
+    i = j;
+  }
+  return a;
+}
 function normalise(a) {
   let lo = Infinity, hi = -Infinity;
   for (const v of a) { if (v < lo) lo = v; if (v > hi) hi = v; }
@@ -412,6 +426,12 @@ function processTrack(tr) {
     // every cycling cell's mid-G1 peak to 1
     if (S.norm && pScaled(r.k)) { tr.prof[r.k] = qucciQ(tr); continue; }
     const a = tr.val[r.k].slice();
+    if (r.k === 'cilia') {   // scaled from 0 (no cilium) to the track's longest, or the shared scale's top; its curve is made by fitCilia
+      smoothCilia(a, S.smoothP);
+      const top = shared.cilia && sharedNorm() ? rg[1] : Math.max(...a.filter(Number.isFinite), 0);
+      tr.prof.cilia = S.norm ? a.map(v => top > 0 ? Math.min(1, v / top) : 0) : a;
+      continue;
+    }
     for (let p = 0; p < S.smoothP; p++) smooth(a);
     if (S.norm) shared[r.k] ? dsScale(a, rg) : normalise(a);
     tr.prof[r.k] = a;
@@ -525,9 +545,62 @@ function knots(t) {
   if (b > a && b < 1 && B > A && B < 1) return [[0, a, b, 1], [0, A, B, 1]];
   return [[0, a, 1], [0, A, 1]];
 }
+// Cilia length curve, one per cell: a smooth curve (penalised least squares on its curvature) through the measured lengths,
+// from 0 at the frame before the cilium appears straight to its first level, the mean of the first CIL_FIRST measured lengths
+// (one reading is too noisy; smoothing across that step would invent a slow start), and stopping at its last measured frame, so its loss is not drawn as a slope to 0. Features shorter than about CIL_PERIOD are treated as noise, and single outlying measurements
+// count for little. Gaps of up to 2 frames are taken as missed detections and bridged; after a longer gap a new curve starts.
+// Stretches of fewer than 5 measurements get no curve
+const CIL_PERIOD = 8;   // h
+const CIL_FIRST = 3;    // frames
+// plateau length: the mean of the longest half of a curve, so growth at the start or shortening at the end does not lower
+// it, and it is steadier than the peak. Normalised cilia curves are scaled to it (1 = plateau), so they can pass 1 a little
+const plateau = a => { const v = a.filter(x => x > 0).sort((x, y) => y - x); return v.length ? mean(v.slice(0, Math.ceil(v.length / 2))) : NaN; };
+function ciliaRuns(a) {
+  const runs = [];
+  a.forEach((v, i) => { if (!(v > 0)) return; const r = runs[runs.length - 1]; if (r && i - r[1] <= 3) r[1] = i; else runs.push([i, i]); });
+  return runs;
+}
+// minimise Σ w (y − z)² + λ Σ (second difference of z)²: a five-diagonal system, solved by LDLᵀ
+function whittaker(y, w, lam) {
+  const n = y.length, d = w.slice(), e = new Array(n).fill(0), f = new Array(n).fill(0), z = y.map((v, i) => w[i] * v);
+  for (let i = 0; i + 2 < n; i++) { d[i] += lam; d[i + 1] += 4 * lam; d[i + 2] += lam; e[i] -= 2 * lam; e[i + 1] -= 2 * lam; f[i] += lam; }
+  for (let i = 0; i < n; i++) {
+    const e0 = e[i], f0 = f[i];
+    e[i] = e0 / d[i]; f[i] = f0 / d[i];
+    if (i + 1 < n) { d[i + 1] -= e[i] * e0; e[i + 1] -= e[i] * f0; z[i + 1] -= e[i] * z[i]; }
+    if (i + 2 < n) { d[i + 2] -= f[i] * f0; z[i + 2] -= f[i] * z[i]; }
+  }
+  for (let i = n - 1; i >= 0; i--) z[i] = z[i] / d[i] - (i + 1 < n ? e[i] * z[i + 1] : 0) - (i + 2 < n ? f[i] * z[i + 2] : 0);
+  return z;
+}
+function fitCilia(t) {
+  const raw = t.val.cilia;
+  t.cilRun = null;
+  if (!raw) return;
+  const curve = new Array(t.n).fill(NaN), w0 = 2 * Math.PI * (S.dt / 60) / CIL_PERIOD, lam = 1 / (2 - 2 * Math.cos(Math.min(Math.PI, w0))) ** 2;
+  for (const [i0, i1] of ciliaRuns(raw)) {
+    const idx = []; for (let i = i0; i <= i1; i++) if (raw[i] > 0) idx.push(i - i0);
+    if (idx.length < 5) continue;
+    const y = raw.slice(i0, i1 + 1).map(v => v > 0 ? v : 0), base = y.map(v => v > 0 ? 1 : 0);
+    y[0] = mean(idx.slice(0, CIL_FIRST).map(i => y[i])); base[0] = 1e6;   // held at the first level
+    let w = base, z;
+    for (let k = 0; k < 4; k++) {   // bisquare reweighting against outliers
+      z = whittaker(y, w, lam);
+      const res = y.map((v, i) => v - z[i]), sc = 6 * median(idx.map(i => Math.abs(res[i]))) || 1;
+      w = base.map((b, i) => b > 1 ? b : b * Math.max(1e-3, 1 - Math.min(1, (res[i] / sc) ** 2)) ** 2);
+    }
+    z.forEach((v, i) => { curve[i0 + i] = Math.max(0, v); });
+    if (i0 > 0) curve[i0 - 1] = 0;
+    if (!t.cilRun || i1 - i0 > t.cilRun[1] - t.cilRun[0]) t.cilRun = [i0, i1];
+  }
+  if (!t.cilRun) return;
+  const rg = rangeOf(t, 'cilia'), top = !S.norm ? 1 : sharedNorm() && rg ? rg[1] : plateau(curve);
+  t.fit = t.fit || {}; t.fitPts = t.fitPts || {};
+  t.fit.cilia = curve.map(v => v / top); t.fitPts.cilia = raw.map(v => v > 0 ? v / top : NaN);
+}
 function computeFits() {
   templates = {}; templateOn = NaN; templateOff = NaN;
-  for (const t of tracks) { t.fit = null; t.fitPts = null; t.unfit = null; }
+  for (const t of tracks) { t.fit = null; t.fitPts = null; t.unfit = null; t.cilRun = null; }
   if (S.smoothMode !== 'fit' || !sel.length) return;
   // the mean cycle is made of whole cycles: tracks that start or end part-way through one (founders, cells still cycling
   // when the movie ends) would smear it, and cannot be registered on it, so where there are complete cycles only they
@@ -538,6 +611,7 @@ function computeFits() {
   templateOff = offs.length ? mean(offs) : NaN;
   const at = (T, p) => { const x = Math.max(0, Math.min(1, p)) * (T.length - 1), j = Math.min(T.length - 2, Math.floor(x)), f = x - j; return T[j] * (1 - f) + T[j + 1] * f; };
   for (const r of ROLES) {
+    if (r.k === 'cilia') continue;   // a cilium comes and goes in steps, at a different time in each cell: a mean curve would turn them into slopes
     const arr = use.filter(t => t.prof[r.k] && !t.flat[r.k]).map(t => {   // flat tracks have no cycle to contribute
       const [xs, ys] = knots(t);   // sample the track at the inverse warp of each template position
       return Array.from({ length: NP }, (_, i) => at(t.prof[r.k], pwl(i / (NP - 1), ys, xs)));
@@ -548,7 +622,7 @@ function computeFits() {
     if (t.n < 3 || (comp.length && !t.complete)) continue;
     const [xs, ys] = knots(t);
     const ps = t.frames.map((_, i) => pwl(i / (t.n - 1), xs, ys));
-    t.fit = {};
+    t.fit = {}; t.fitPts = {};
     for (const k in templates) {
       const y = t.prof[k];
       if (!y || pScaled(k) || t.flat[k]) continue;   // Qucci p27K⁻ is not fitted (the mean mixes G0 and cycling cells), nor a flat channel
@@ -586,6 +660,7 @@ function update() {
   for (const t of tracks) processTrack(t);
   selectTracks();
   computeFits();
+  if (S.smoothMode === 'fit' && !hiddenCh('cilia')) tracks.forEach(fitCilia);
   const imgs = new Set(tracks.map(t => t.image));
   const nM = tracks.filter(t => t.mother).length, nComp = tracks.filter(t => t.complete).length;
   const nRows = tracks.reduce((s, t) => s + t.n, 0);
@@ -858,7 +933,11 @@ function tracePlot(tr, big) {
     const a = tr.prof[r.k];
     if (!a) continue;
     const dash = r.k === 'cilia' ? '4 3' : undefined, fitted = tr.fit && tr.fit[r.k];
-    if (fitted) {   // fit to the mean cycle: measured points faint, fitted curve solid
+    if (r.k === 'cilia' && !fitted) {   // drawn only while there is a cilium, so the line stops where it was lost
+      const y = a.map(v => v > 0 ? v : NaN);
+      layers.push({ line: true, x: tr.tRel, y, c: col(r.k), w: big ? 1.6 : 1.2, dash });
+      layers.push({ pts: true, x: tr.tRel, y, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
+    } else if (fitted) {   // fit to the mean cycle: measured points faint, fitted curve solid
       layers.push({ pts: true, x: tr.tRel, y: tr.fitPts[r.k], c: col(r.k), r: big ? 2 : 1.2, op: 0.35 });
       layers.push({ line: true, x: tr.tRel, y: fitted, c: col(r.k), w: big ? 2 : 1.5, dash });
     } else {
@@ -877,6 +956,8 @@ function tracePlot(tr, big) {
     layers.unshift({ segs: [[0, S.thrQ, t1, S.thrQ, col('cilia')]], w: 0.8, dash: '3 3', op: 0.6 });   // G0 threshold
   }
   if (!S.norm) { ymax = -Infinity; for (const r of roles) for (const v of tr.prof[r.k] || []) ymax = Math.max(ymax, v); if (!Number.isFinite(ymax)) ymax = 1; }
+  // cilia curves are scaled to their plateau, so leave room above 1
+  if (S.norm && !sharedNorm() && tr.fit && tr.fit.cilia && roles.some(r => r.k === 'cilia')) ymax = Math.max(ymax, 1.25, ...tr.fit.cilia.filter(Number.isFinite));
   const yLo = S.norm ? ymin : 0;
   return svgPlot({
     w: big ? 820 : 260, h: big ? 360 : 130, small: !big,
@@ -932,10 +1013,35 @@ function viewInterp(el) {
   const NP = 100, use = sel.filter(t => t.n >= 2), roles = roleCols(), xs = [...Array(NP).keys()];
   if (!use.length) { el.innerHTML = '<div class="panel empty">No tracks selected.</div>'; return; }
   const per = {}, layers = [], legend = [], meanRows = xs.map(i => [i]);
+  let cilNote = '';
   for (const r of roles) {
     const arr = use.filter(t => t.prof[r.k]).map(t => resample(t.prof[r.k], NP));
     if (!arr.length) continue;
     per[r.k] = arr;
+    if (r.k === 'cilia') {
+      // cilia appear and go at different times, so averaging at each % of the track would turn both into slopes. The cells
+      // are lined up on their own cilium instead: from its first level to its last length, after a step up from 0, drawn between the median times of the two
+      const cs = use.map(t => {
+        const rn = t.cilRun || ciliaRuns(t.prof.cilia || []).filter(q => q[1] - q[0] >= 4).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+        return rn && { zero: rn[0] > 0 ? (rn[0] - 1) / (t.n - 1) : NaN, on: rn[0] / (t.n - 1), off: rn[1] / (t.n - 1), y: resample((t.fit && t.fit.cilia || t.prof.cilia).slice(rn[0], rn[1] + 1), NP) };
+      }).filter(Boolean);
+      const blank = () => xs.forEach(i => meanRows[i].push(NaN, NaN));
+      if (!cs.length) { blank(); continue; }
+      const x0 = 99 * median(cs.map(c => c.on)), x1 = 99 * median(cs.map(c => c.off)), s = meanCI(cs.map(c => c.y));
+      if (renorm) { const top = plateau(s.m) || 1; for (const a of [s.m, s.lo, s.hi]) for (let i = 0; i < NP; i++) a[i] /= top; }
+      const cx = xs.map(i => x0 + (x1 - x0) * i / (NP - 1)), zs = cs.map(c => c.zero).filter(Number.isFinite);
+      if (zs.length) { cx.unshift(Math.min(x0, 99 * median(zs))); for (const a of [s.m, s.lo, s.hi]) a.unshift(0); }   // no cilium in the frame before
+      layers.push({ band: true, x: cx, lo: s.lo, hi: s.hi, c: col(r.k), cil: true }, { line: true, x: cx, y: s.m, c: col(r.k), w: 1.8, dash: '5 3' });
+      legend.push([col(r.k), r.name]);
+      xs.forEach(i => {
+        const j = cx.findIndex((v, k) => k + 1 < cx.length && i >= v && i <= cx[k + 1]);
+        if (j < 0) { meanRows[i].push(NaN, NaN); return; }
+        const f = cx[j + 1] > cx[j] ? (i - cx[j]) / (cx[j + 1] - cx[j]) : 1, at = a => a[j] * (1 - f) + a[j + 1] * f;
+        meanRows[i].push(at(s.m), at(s.hi) - at(s.m));
+      });
+      cilNote = ` · cilium: mean of ${cs.length} cells, from its median appearance (${fx(x0, 0)}%) to its median loss (${fx(x1, 0)}%)`;
+      continue;
+    }
     const s = meanCI(arr);
     if (renorm && !pScaled(r.k)) {   // as Fucci_Tools: rescale the mean to 0–1 after averaging (the CI scales with it)
       const lo = Math.min(...s.m), d = Math.max(...s.m) - lo || 1;
@@ -952,15 +1058,16 @@ function viewInterp(el) {
   let k = 1;
   use.forEach((t, j) => xs.forEach(i => rows.push([k++, t.image, t.name, i,
     ...ROLES.map(r => per[r.k] && t.prof[r.k] ? resample(t.prof[r.k], NP)[i] : 0), sp[j][i]])));
-  CSV.interp = { name: 'Normalised_Interpolated_Data.csv', text: toCSV([' ', 'Image_ID', 'Track', 'Int_Time', 'Cyan', 'Green', 'Red', 'Far_Red', 'Bright', 'Speed_um_per_h'], rows) };
+  CSV.interp = { name: 'Normalised_Interpolated_Data.csv', text: toCSV([' ', 'Image_ID', 'Track', 'Int_Time', 'Cyan', 'Green', 'Red', 'Far_Red', 'Bright', 'Cilia_Length', 'Speed_um_per_h'], rows) };
   CSV.interpMean = { name: 'Interpolated_Mean_CI.csv',
     text: toCSV(['Int_Time', ...Object.keys(per).flatMap(k2 => [ROLES.find(r => r.k === k2).name + '_mean', ROLES.find(r => r.k === k2).name + '_CI95']), 'Speed_mean', 'Speed_CI95'], meanRows) };
   let ymax = 1.02;
   if (renorm) for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite) .map(v => v * 1.02));
+  else if (S.norm) for (const L of layers) if (L.cil) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite).map(v => v * 1.02));
   if (!S.norm && !renorm) { ymax = 0; for (const L of layers) if (L.hi) ymax = Math.max(ymax, ...L.hi.filter(Number.isFinite)); ymax *= 1.05; }
   const sMax = Math.max(1e-9, ...ss.hi.filter(Number.isFinite)) * 1.08;
   el.innerHTML =
-    card('Interpolated plot', `mean ± 95% CI of ${use.length} tracks, each resampled to 100 points`, csvTool('interp', 'Per-track CSV') + csvTool('interpMean', 'Mean CSV') + figTools('pInterp', 'Interpolated_Plot'),
+    card('Interpolated plot', `mean ± 95% CI of ${use.length} tracks, each resampled to 100 points${cilNote}`, csvTool('interp', 'Per-track CSV') + csvTool('interpMean', 'Mean CSV') + figTools('pInterp', 'Interpolated_Plot'),
       `<div class="ctlrow"><label><input type="checkbox" id="iRenorm" ${renorm ? 'checked' : ''}> normalise the mean 0–1 after averaging</label>
        <label><input type="checkbox" id="iSpeed" ${INT.speed ? 'checked' : ''}> show speed</label></div>` +
       svgPlot({ id: 'pInterp', w: 820, h: 340, x: { min: 0, max: 99, label: 'Time (% of track)' },
@@ -1143,8 +1250,8 @@ function phaseStats() {
     const cnt = { B: 0, R: 0, Y: 0, G: 0, W: 0 };
     if (s0 >= 0) for (let i = s0; i < t.n; i++) cnt[t.calls[i]]++;
     // cilium: time present, and when it first appears as a % of the track
-    const L = S.ch.cilia && t.ch[S.ch.cilia], c0 = L ? L.findIndex(v => v > 0) : -1;
-    const cil = L ? { h: L.filter(v => v > 0).length * dtH, on: c0 < 0 ? NaN : 100 * c0 / (t.n - 1), len: c0 < 0 ? NaN : mean(L.filter(v => v > 0)) * S.cal } : null;
+    const L = S.ch.cilia && t.ch[S.ch.cilia], c0 = L ? L.findIndex(v => v > 0) : -1, c1 = L ? L.findLastIndex(v => v > 0) : -1;
+    const cil = L ? { h: L.filter(v => v > 0).length * dtH, on: c0 < 0 ? NaN : 100 * c0 / (t.n - 1), lost: c1 < 0 ? NaN : (t.n - 1 - c1) * dtH, len: c0 < 0 ? NaN : mean(L.filter(v => v > 0)) * S.cal } : null;
     return { cil, t, h: Object.fromEntries(Object.entries(cnt).map(([c, v]) => [c, v * dtH])), carry: s0 < 0 ? NaN : s0 * dtH,
       onset: on < 0 ? NaN : (on - s0) * dtH, post: on < 0 ? NaN : (t.n - on) * dtH, total: t.dur };
   });
@@ -1186,13 +1293,14 @@ function viewPhases(el) {
   const cilRows = cilSt.length ? [
     { nm: 'Cilium present (h)', c: col('cilia'), v: cilSt.map(s => s.cil.h) },
     { nm: 'Cilium appears (% of track)', c: col('cilia'), v: cilSt.map(s => s.cil.on).filter(Number.isFinite) },
+    { nm: 'Cilium lost before track end (h)', c: col('cilia'), v: cilSt.map(s => s.cil.lost).filter(Number.isFinite) },
     { nm: 'Cilium length (µm)', c: col('cilia'), v: cilSt.map(s => s.cil.len).filter(Number.isFinite) }].filter(k => k.v.length) : [];
   const summary = `<table class="tbl"><thead><tr><th>Phase (h unless stated)</th><th>mean</th><th>SD</th><th>median</th><th>IQR</th><th>min</th><th>max</th><th>n</th></tr></thead><tbody>${[...cats, ...cilRows].map(k =>
     `<tr><td><span class="dot" style="background:${k.c};width:8px;height:8px"></span> ${esc(k.nm)}</td><td>${fx(mean(k.v))}</td><td>${fx(sd(k.v))}</td><td>${fx(median(k.v))}</td><td>${k.v.length ? `${fx(quantile(k.v, 0.25))}–${fx(quantile(k.v, 0.75))}` : '–'}</td><td>${fx(Math.min(...k.v))}</td><td>${fx(Math.max(...k.v))}</td><td>${k.v.length}</td></tr>`).join('')}</tbody></table>`;
   CSV.phaseSum = { name: 'Phase_length_summary.csv', text: toCSV(['Phase', 'Mean_h', 'SD_h', 'Median_h', 'Min_h', 'Max_h', 'n', 'Q1_h', 'Q3_h'],
     [...cats, ...cilRows].map(k => [k.nm, mean(k.v), sd(k.v), median(k.v), Math.min(...k.v), Math.max(...k.v), k.v.length, k.v.length ? quantile(k.v, 0.25) : NaN, k.v.length ? quantile(k.v, 0.75) : NaN])) };
-  CSV.phaseTracks = { name: 'Phase_lengths_per_track.csv', text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frames', ...ph.map(p => p[1] + '_h'), 'G1_to_onset_h', 'SG2M_from_onset_h', 'Leading_carryover_h', 'Track_h', 'Cilium_present_h', 'Cilium_onset_pct', 'Cilium_mean_length_um'],
-    st.map(s => [s.t.image, s.t.name, s.t.mother, s.t.complete ? 1 : 0, s.t.n, ...ph.map(([c]) => s.h[c]), s.onset, s.post, s.carry, s.total, s.cil ? s.cil.h : NaN, s.cil ? s.cil.on : NaN, s.cil ? s.cil.len : NaN])) };
+  CSV.phaseTracks = { name: 'Phase_lengths_per_track.csv', text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frames', ...ph.map(p => p[1] + '_h'), 'G1_to_onset_h', 'SG2M_from_onset_h', 'Leading_carryover_h', 'Track_h', 'Cilium_present_h', 'Cilium_onset_pct', 'Cilium_mean_length_um', 'Cilium_lost_before_end_h'],
+    st.map(s => [s.t.image, s.t.name, s.t.mother, s.t.complete ? 1 : 0, s.t.n, ...ph.map(([c]) => s.h[c]), s.onset, s.post, s.carry, s.total, s.cil ? s.cil.h : NaN, s.cil ? s.cil.on : NaN, s.cil ? s.cil.len : NaN, s.cil ? s.cil.lost : NaN])) };
   // box plot with every track as a point: the phases in cycle order, then, past a divider, the totals that overlap them.
   // A phase no track shows (e.g. no-signal frames with Fucci(CA)) is left out. As % of the cycle each track is divided by
   // its own length from the cycle start (first red or blue frame), so the phases add up to 100

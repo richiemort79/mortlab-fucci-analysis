@@ -37,7 +37,7 @@ The Fucci_Tools results table: one row per cell per frame.
 - **File types:** comma- or tab-separated (`.csv`, or ImageJ's `.xls`/`.txt`). Extra columns, such as the cilia measurements, are ignored. You can load several files at once.
 - **Track names:** a founder `1` divides into `1a` and `1b`. The simulator carries on to `1aa`, `1ab`, and so on. A track's parent is its name minus the last letter.
 - **Channels:** the column for each colour is set as in the Fucci_Tools profile. The default, `12304`, is Ch1 cyan, Ch2 green, Ch3 red and Ch4 brightfield.
-- **Cilia:** the Fucci_Tools `Length` column (cilia length in pixels) is read and plotted for Arl13b data.
+- **Cilia:** the Fucci_Tools `Length` column (cilia length in pixels) is read and plotted for Arl13b data. Each cell gets its own smooth curve, which steps from 0 to the mean of the first three lengths, is scaled to the cell's plateau length, and stops at the last measured frame, because a cilium can be lost between two frames.
 - **Complete cycles:** tracks followed from one division to the next. Where lineages are recorded past the daughters (as in the simulator), that means a track with both a mother and daughters. In a Fucci_Tools table, a daughter counts if Geminin is at its late-cycle peak in its last four frames, because the mitosis click can be a frame early or late.
 - **Minimal input:** a Manual Tracking table (`Track, Slice, X, Y`) is enough for the MSD tab.
 - **Calibration:** set the time step and pixel size in the left panel. Simulator exports (`FucciSim_<reporter>_<interval>min`) set these, and the reporter, automatically.
@@ -102,7 +102,9 @@ If you use this in published work, please cite the method papers below and link 
 ## References
 - Charsooghi MA, Akhlaghi EA, Tavaddod S, Khalesifard HR (2011). A MATLAB program to calculate translational and rotational diffusion coefficients of a single particle. *Comput Phys Commun* 182: 400–408. [doi:10.1016/j.cpc.2010.09.017](https://doi.org/10.1016/j.cpc.2010.09.017)
 - Ford MJ, Yeyati PL, Mali GR, *et al.*, Mill P, Mort RL (2018). A cell/cilia cycle biosensor for single-cell kinetics reveals persistence of cilia after G1/S transition is a general property in cells and mice. *Dev Cell* 47: 509–523. [doi:10.1016/j.devcel.2018.10.027](https://doi.org/10.1016/j.devcel.2018.10.027)
+- Mort RL, Ford MJ, Sakaue-Sawano A, *et al.*, Miyawaki A, Jackson IJ (2014). Fucci2a: a bicistronic cell cycle reporter that allows Cre mediated tissue specific expression in mice. *Cell Cycle* 13: 2681–2696. [doi:10.4161/15384101.2015.945381](https://doi.org/10.4161/15384101.2015.945381)
 - Riddell J, Noureen SR, Sedda L, *et al.*, Yates CA, Mort RL, Headon DJ (2023). Rapid mechanosensitive migration and dispersal of newly divided mesenchymal cells aid their recruitment into dermal condensates. *PLoS Biol* 21: e3002316. [doi:10.1371/journal.pbio.3002316](https://doi.org/10.1371/journal.pbio.3002316)
+- Van Kerckvoorde M, Ford MJ, Yeyati PL, Mill P, Mort RL (2021). Live imaging and analysis of cilia and cell cycle dynamics with the Arl13bCerulean-Fucci2a biosensor and Fucci Tools. *Methods Mol Biol* 2329: 291–309. [doi:10.1007/978-1-0716-1538-6_21](https://doi.org/10.1007/978-1-0716-1538-6_21)
 
 ## Licence
 MIT. See [LICENSE](LICENSE).

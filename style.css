@@ -126,8 +126,14 @@ dialog#big { background: #161616; color: #f0f0f0; border: 1px solid #2a2a2a; bor
 dialog#big::backdrop { background: rgba(0,0,0,.6); }
 .below details { margin-top: 12px; background: #161616; border: 1px solid #2a2a2a; border-radius: 6px; padding: 8px 14px; font-size: 0.84rem; line-height: 1.55; color: #c9c9c9; }
 .below summary { font-size: 0.95rem; font-weight: 600; cursor: pointer; color: #f0f0f0; }
-.about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px 24px; margin-top: 10px; }
-.about h4 { margin: 4px 0; font-size: 0.9rem; color: #f0f0f0; font-weight: 600; }
+.about-cols { columns: 3 320px; column-gap: 28px; margin-top: 10px; }
+.about-cols section { break-inside: avoid; padding-bottom: 14px; }
+.about ul { margin: 6px 0; padding-left: 16px; list-style: disc; }
+.about li { margin: 3px 0; }
+.about .keytbl { width: 100%; margin: 6px 0; }
+.about .keytbl th, .about .keytbl td { text-align: left; }
+.about .keytbl i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.about h4 { margin: 0 0 4px; font-size: 0.9rem; color: #f0f0f0; font-weight: 600; }
 .about p { margin: 6px 0; }
 .about .eq { margin: 6px 0; padding: 6px 10px; background: #0d0d0d; border-left: 3px solid #046bd2; border-radius: 3px; color: #f0f0f0;
   font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 0.95rem; overflow-x: auto; }
