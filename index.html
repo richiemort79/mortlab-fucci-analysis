@@ -54,6 +54,9 @@
               <option value="">Choose…</option>
               <optgroup label="Real cells">
                 <option value="tracked" title="24 tracks from 5 movies, 20 min frames, tracked by hand with Fucci_Tools (Ford et al. 2018)">Arl13b-Fucci2a</option>
+                <option value="df1_2a" title="Chick DF1 fibroblasts: 28 tracks (16 complete cycles) from 3 movies, 10 min frames, 48 h, tracked by hand with Fucci_Tools; a random selection of clean cells (Sudderick et al. 2026)">H2B-Fucci2a, chick DF1 fibroblasts</option>
+                <option value="df1_ca" title="Chick DF1 fibroblasts: 32 tracks (15 complete cycles) from 3 movies, 10 min frames, 48 h, tracked by hand with Fucci_Tools; a random selection of clean cells (Sudderick et al. 2026)">H1.0-Fucci(CA), chick DF1 fibroblasts</option>
+                <option value="micromass" title="Primary chick limb bud micromass culture: 12 tracks (6 complete cycles) from 2 movies, 10 min frames, tracked by hand with Fucci_Tools; all the clean cells (Sudderick et al. 2026)">H1.0-Fucci(CA), chick limb micromass</option>
               </optgroup>
               <optgroup label="Simulated (4 founders, 72 h)">
                 <option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option>
@@ -81,10 +84,10 @@
         </fieldset>
         <fieldset>
           <legend>Tracks</legend>
-          <div class="ctl check"><input type="checkbox" id="useM"><label for="useM">Mothers (founder tracks)</label></div>
-          <div class="ctl check"><input type="checkbox" id="useD" checked><label for="useD">Daughters</label></div>
+          <div class="ctl check"><input type="checkbox" id="useM"><label for="useM">Founders (birth not seen)</label></div>
+          <div class="ctl check"><input type="checkbox" id="useD" checked><label for="useD">Daughters (complete or partial)</label></div>
           <div class="ctl check"><input type="checkbox" id="complete"><label for="complete">Complete cycles only</label></div>
-          <p class="hint">Complete: followed from one division to the next (✓). A daughter with recorded daughters, or in a Fucci_Tools
+          <p class="hint">Complete: followed from birth to division (✓); founders and daughters cut short are partial. A daughter with recorded daughters, or in a Fucci_Tools
             table a daughter whose Geminin is at its late-cycle peak in its last four frames.</p>
           <div class="ctl"><label for="minLen">Min. track length (frames)</label><input type="number" id="minLen" min="2" step="1" value="5"></div>
           <p class="hint" id="selSummary"></p>
@@ -186,7 +189,7 @@
           <section>
             <h4>Fit to mean cycle</h4>
             <p>Complete cycles are aligned on the start and end of the G1/S overlap (green on, red off) and averaged. That mean is fitted to each cell by least
-            squares, and the phases are called from the fitted curves. Cells that fit poorly (R² &lt; 0.6) and incomplete cycles keep their smoothed data.</p>
+            squares, and the phases are called from the fitted curves. Cells that fit poorly (R² &lt; 0.6) and incomplete cycles keep their smoothed data. These cells are marked. Blue and far-red markers are not part of the Fucci cycle, so they are not fitted: every track is smoothed in the same way over 1 h, which lowers the histone peak at division by about 5% in a typical chick cell (measured on the full data) and up to 28% where it is only a frame or two long. The points are the data before this smoothing.</p>
             <p><b>Cilia length</b> gets its own curve in each cell, not the mean cycle's shape: it steps from 0 to the mean of the first three lengths, smooths out
             changes faster than about 8 h after that, and stops at the last measured frame, because a cilium can be lost between two frames. In the interpolated cycle, cells are lined up on the
             appearance and loss of their cilium, and the mean is drawn between the median times of the two.
@@ -242,6 +245,7 @@
           Ford <i>et al.</i> (2018) <i>Dev Cell</i> 47: 509–523, <a href="https://doi.org/10.1016/j.devcel.2018.10.027" target="_blank" rel="noopener">doi:10.1016/j.devcel.2018.10.027</a> ·
           Mort <i>et al.</i> (2014) <i>Cell Cycle</i> 13: 2681–2696, <a href="https://doi.org/10.4161/15384101.2015.945381" target="_blank" rel="noopener">doi:10.4161/15384101.2015.945381</a> ·
           Riddell <i>et al.</i> (2023) <i>PLoS Biol</i> 21: e3002316, <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">doi:10.1371/journal.pbio.3002316</a> ·
+          Sudderick <i>et al.</i> (2026) <i>PLoS Biol</i> 24: e3004036, <a href="https://doi.org/10.1371/journal.pbio.3004036" target="_blank" rel="noopener">doi:10.1371/journal.pbio.3004036</a> ·
           Van Kerckvoorde <i>et al.</i> (2021) <i>Methods Mol Biol</i> 2329: 291–309, <a href="https://doi.org/10.1007/978-1-0716-1538-6_21" target="_blank" rel="noopener">doi:10.1007/978-1-0716-1538-6_21</a></p>
       </details>
     </div>
@@ -266,6 +270,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612271500"></script>
+<script src="app.js?v=202612280110"></script>
 </body>
 </html>

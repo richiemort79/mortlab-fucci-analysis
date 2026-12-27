@@ -177,7 +177,7 @@ async function loadFiles(fileList) {
 
 function loadTexts(list, replace) {
   const errs = [];
-  if (replace) clearData();
+  if (replace) { clearData(); exampleNote = ''; }
   for (const [name, text] of list) {
     try {
       const { tracks: t, chans } = parseTable(text, name.replace(/\.(csv|xls|txt|tsv)$/i, ''));
@@ -213,21 +213,34 @@ async function getExample(path) {
     return EXAMPLES[name];
   }
 }
-// Example data: 'tracked' (Fucci_Tools Arl13b-Fucci2a) or a simulator reporter key (examples/simulator/). Simulator files
-// set their reporter and frame interval from the Image_ID; the tracked set gets its Fucci_Tools profile here
-let exampleLoading = false;
+// Example data: a key of REAL (cells tracked with Fucci_Tools) or a simulator reporter key (examples/simulator/). Simulator
+// files set their reporter and frame interval from the Image_ID; the real sets get theirs here
+const chickNote = drawn => `Clean cells for demonstration, not for statistics: cells that fit poorly or jump were left out${drawn}. Corrections and rules are in <a href="https://github.com/richiemort79/mortlab-fucci-analysis/blob/main/tools/curate_chick.py" target="_blank" rel="noopener">curate_chick.py</a>.`;
+const DF1_NOTE = 'Pixel size measured from the 50 µm scale bars of the published videos (0.67 µm). ' + chickNote(', and families then drawn at random');
+const MM_NOTE = 'Pixel size is assumed to be that of the DF1 movies (0.67 µm), so speeds and distances are provisional. ' + chickNote('');
+const REAL = {
+  tracked: { file: 'Arl13bCerulean-Fucci2a_Example_Results.csv', dt: 20, cal: 0.42, preset: 'arl' },   // from fucci_tools_profile.txt
+  // Sudderick et al. 2026, made by tools/curate_chick.py. 10 min is from the paper. DF1 pixel size: the
+  // tracks of Position 2 (CA) and Position 6 (2A) lie on the nuclei of S1 and S2 Video at 1.93 video px per tracking px, and the 50 µm bar
+  // is 144 video px, so 0.670 µm in both (±0.7%, one video px of bar). S3 Video matches none of the micromass movies: DF1 value assumed
+  df1_2a: { file: 'DF1_H2B-Fucci2a_Results.csv', dt: 10, cal: 0.67, preset: 'h2bsa', note: DF1_NOTE },
+  df1_ca: { file: 'DF1_H1.0-FucciCA_Results.csv', dt: 10, cal: 0.67, preset: 'h1ca', note: DF1_NOTE },
+  micromass: { file: 'Limb_micromass_H1.0-FucciCA_Results.csv', dt: 10, cal: 0.67, preset: 'h1ca', note: MM_NOTE },
+};
+let exampleLoading = false, exampleNote = '';   // exampleNote: shown under the data summary while that example is loaded
 async function loadExample(which) {
   if (which === 'sim') which = 'arl';   // older links
   const nd = which === 'sa_nd';   // a short Fucci(SA) run in which many founder cells never divide
-  const tracked = !nd && !(which in SCHEME);
-  const path = tracked ? 'examples/Arl13bCerulean-Fucci2a_Example_Results.csv'
+  if (!nd && !(which in SCHEME) && !Object.hasOwn(REAL, which)) which = 'tracked';
+  const real = Object.hasOwn(REAL, which) ? REAL[which] : null;
+  const path = real ? 'examples/' + real.file
     : nd ? 'examples/simulator/FucciSim_sa_20min_nondividers_Results.csv' : `examples/simulator/FucciSim_${which}_20min_Results.csv`;
-  $('example').value = tracked ? 'tracked' : which;
+  $('example').value = which;
   try {
     const text = await getExample(path);
     exampleLoading = true;
     try { loadTexts([[path.split('/').pop(), text]], true); } finally { exampleLoading = false; }
-    if (tracked) { $('dt').value = 20; $('cal').value = 0.42; $('preset').value = 'arl'; update(); }   // from fucci_tools_profile.txt
+    if (real) { exampleNote = real.note || ''; $('dt').value = real.dt; $('cal').value = real.cal; $('preset').value = real.preset; update(); }
   } catch (e) {
     $('dataSummary').textContent = 'Could not load the example (' + e.message + ').';
   }
@@ -598,6 +611,33 @@ function fitCilia(t) {
   t.fit = t.fit || {}; t.fitPts = t.fitPts || {};
   t.fit.cilia = curve.map(v => v / top); t.fitPts.cilia = raw.map(v => v > 0 ? v / top : NaN);
 }
+// Markers that are not part of the Fucci cycle (blue histone, far-red) have no mean-cycle shape to be fitted to. They are smoothed,
+// not fitted: the same smoothing (penalised least squares on the curvature) at every frame of every track, complete or not, which
+// halves features MARK_PERIOD long and removes shorter ones. 1 h because the histone peak at division is about 20 min wide at half height in the full
+// chick data (10 min frames): on unsmoothed data 1 h keeps about 93% of its height there (median) and cuts
+// the frame-to-frame jitter to about 30%; 3 h would keep about 70%
+const OWN_CURVE = ['cyan', 'fred'], MARK_PERIOD = 1;   // h
+function smoothMarkers(t) {
+  for (const k of OWN_CURVE) {
+    const y = t.prof[k];
+    if (!y || t.n < 5 || pScaled(k) || hiddenCh(k) || !y.every(Number.isFinite)) continue;
+    const lam = 1 / (2 - 2 * Math.cos(Math.min(Math.PI, 2 * Math.PI * (S.dt / 60) / MARK_PERIOD))) ** 2;
+    let f = whittaker(y, y.map(() => 1), lam), pts = y;
+    if (S.norm && !sharedNorm() && !t.flat[k]) {   // as for the fitted channels: the curve spans 0–1, and the points get the same rescaling; a flat channel is not stretched
+      const lo = Math.min(...f), d = Math.max(...f) - lo;
+      if (d > 0) { f = f.map(v => (v - lo) / d); pts = y.map(v => (v - lo) / d); }
+    }
+    t.fit = t.fit || {}; t.fitPts = t.fitPts || {};
+    t.fit[k] = f; t.fitPts[k] = pts;
+  }
+}
+// where the phase calls of these tracks come from, in words
+function callSource(list) {
+  if (S.smoothMode !== 'fit') return `called from smoothed data (${S.smoothC} passes)`;
+  const c = list.filter(t => t.calls), own = c.filter(t => !t.callsFitted).length;
+  return !own ? 'called from the fitted curves' : own === c.length ? `called from smoothed data (${S.smoothC} passes)`
+    : `called from the fitted curves in ${c.length - own} tracks, and from their own smoothed data in ${own} not fitted (incomplete, or red or green R² < ${FIT_MIN_R2})`;
+}
 function computeFits() {
   templates = {}; templateOn = NaN; templateOff = NaN;
   for (const t of tracks) { t.fit = null; t.fitPts = null; t.unfit = null; t.cilRun = null; }
@@ -611,6 +651,7 @@ function computeFits() {
   templateOff = offs.length ? mean(offs) : NaN;
   const at = (T, p) => { const x = Math.max(0, Math.min(1, p)) * (T.length - 1), j = Math.min(T.length - 2, Math.floor(x)), f = x - j; return T[j] * (1 - f) + T[j + 1] * f; };
   for (const r of ROLES) {
+    if (OWN_CURVE.includes(r.k)) continue;   // see smoothMarkers
     if (r.k === 'cilia') continue;   // a cilium comes and goes in steps, at a different time in each cell: a mean curve would turn them into slopes
     const arr = use.filter(t => t.prof[r.k] && !t.flat[r.k]).map(t => {   // flat tracks have no cycle to contribute
       const [xs, ys] = knots(t);   // sample the track at the inverse warp of each template position
@@ -660,15 +701,17 @@ function update() {
   for (const t of tracks) processTrack(t);
   selectTracks();
   computeFits();
+  if (S.smoothMode === 'fit') tracks.forEach(smoothMarkers);
   if (S.smoothMode === 'fit' && !hiddenCh('cilia')) tracks.forEach(fitCilia);
   const imgs = new Set(tracks.map(t => t.image));
   const nM = tracks.filter(t => t.mother).length, nComp = tracks.filter(t => t.complete).length;
   const nRows = tracks.reduce((s, t) => s + t.n, 0);
   $('dataSummary').innerHTML = tracks.length
-    ? `<b>${tracks.length}</b> tracks (${nM} mothers, ${tracks.length - nM} daughters, ${nComp} complete cycles) · ` +
+    ? `<b>${tracks.length}</b> tracks (${nM} founders, ${tracks.length - nM} daughters) · <b>${nComp}</b> complete cycles, ${tracks.length - nComp} partial (birth or division not seen) · ` +
       `${nRows.toLocaleString()} rows · ${imgs.size} image${imgs.size > 1 ? 's' : ''} · channels ${[...chansPresent].sort().map(chLabel).join(', ') || 'none'}`
     : 'No data loaded.';
   if (dupNotes.length) $('dataSummary').innerHTML += `<div style="color:#ffb35c">Repeated frame dropped in ${dupNotes.slice(0, 6).map(esc).join(', ')}${dupNotes.length > 6 ? ` and ${dupNotes.length - 6} more` : ''}.</div>`;
+  if (exampleNote) $('dataSummary').innerHTML += `<div style="color:#ffb35c">${exampleNote}</div>`;
   $('selSummary').textContent = tracks.length ? `${sel.length} tracks selected for traces, phases and migration.` : '';
   if (page * PAGE >= sel.length) page = 0;
   for (const v of ['traces', 'interp', 'phases', 'motion', 'division', 'lineage', 'sim']) dirty.add(v);
@@ -926,7 +969,12 @@ function callKey() {
 }
 
 /* ---------------- view: intensity traces ---------------- */
+// x axis of the individual plots, the same for every cell: 0–100% of the track (of the cycle, for a complete one), or hours up to
+// the longest selected track
+const TR = { x: 'pct' };
+const xLast = t => Math.max(t.tRel[t.n - 1], S.dt / 60);
 function tracePlot(tr, big) {
+  const pct = TR.x === 'pct', kx = pct ? 100 / xLast(tr) : 1, X = tr.tRel.map(v => v * kx);
   const layers = [], roles = roleCols();
   const ymin = tr.calls ? -0.16 : 0;
   for (const r of roles) {
@@ -935,24 +983,24 @@ function tracePlot(tr, big) {
     const dash = r.k === 'cilia' ? '4 3' : undefined, fitted = tr.fit && tr.fit[r.k];
     if (r.k === 'cilia' && !fitted) {   // drawn only while there is a cilium, so the line stops where it was lost
       const y = a.map(v => v > 0 ? v : NaN);
-      layers.push({ line: true, x: tr.tRel, y, c: col(r.k), w: big ? 1.6 : 1.2, dash });
-      layers.push({ pts: true, x: tr.tRel, y, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
+      layers.push({ line: true, x: X, y, c: col(r.k), w: big ? 1.6 : 1.2, dash });
+      layers.push({ pts: true, x: X, y, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
     } else if (fitted) {   // fit to the mean cycle: measured points faint, fitted curve solid
-      layers.push({ pts: true, x: tr.tRel, y: tr.fitPts[r.k], c: col(r.k), r: big ? 2 : 1.2, op: 0.35 });
-      layers.push({ line: true, x: tr.tRel, y: fitted, c: col(r.k), w: big ? 2 : 1.5, dash });
+      layers.push({ pts: true, x: X, y: tr.fitPts[r.k], c: col(r.k), r: big ? 2 : 1.2, op: 0.35 });
+      layers.push({ line: true, x: X, y: fitted, c: col(r.k), w: big ? 2 : 1.5, dash });
     } else {
-      layers.push({ line: true, x: tr.tRel, y: a, c: col(r.k), w: big ? 1.6 : 1.2, dash });
-      layers.push({ pts: true, x: tr.tRel, y: a, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
+      layers.push({ line: true, x: X, y: a, c: col(r.k), w: big ? 1.6 : 1.2, dash });
+      layers.push({ pts: true, x: X, y: a, c: col(r.k), r: big ? 2.2 : 1.3, open: true });
     }
   }
   if (tr.calls) {
-    const dtH = S.dt / 60;
-    layers.push({ rects: tr.calls.map((c, i) => [tr.tRel[i] - dtH / 2, tr.tRel[i] + dtH / 2, -0.14, -0.05, col(CALL_COL[c])]) });
+    const hw = S.dt / 60 / 2 * kx;
+    layers.push({ rects: tr.calls.map((c, i) => [X[i] - hw, X[i] + hw, -0.14, -0.05, col(CALL_COL[c])]) });
   }
   let ymax = 1;
   if (S.norm && pScaled('cyan') && roles.some(r => r.k === 'cyan') && tr.prof.cyan) {
     ymax = Math.max(1, ...tr.prof.cyan);   // G0 can sit a little above the top of the scale
-    const t1 = Math.max(tr.tRel[tr.n - 1], S.dt / 60);
+    const t1 = xLast(tr) * kx;
     layers.unshift({ segs: [[0, S.thrQ, t1, S.thrQ, col('cilia')]], w: 0.8, dash: '3 3', op: 0.6 });   // G0 threshold
   }
   if (!S.norm) { ymax = -Infinity; for (const r of roles) for (const v of tr.prof[r.k] || []) ymax = Math.max(ymax, v); if (!Number.isFinite(ymax)) ymax = 1; }
@@ -960,33 +1008,36 @@ function tracePlot(tr, big) {
   if (S.norm && !sharedNorm() && tr.fit && tr.fit.cilia && roles.some(r => r.k === 'cilia')) ymax = Math.max(ymax, 1.25, ...tr.fit.cilia.filter(Number.isFinite));
   const yLo = S.norm ? ymin : 0;
   return svgPlot({
-    w: big ? 820 : 260, h: big ? 360 : 130, small: !big,
-    x: { min: 0, max: Math.max(tr.tRel[tr.n - 1], S.dt / 60), label: big ? 'Time (h)' : '' },
+    w: big ? 820 : 260, h: big ? 360 : 130, small: !big, m: big ? {} : { r: 9 },
+    x: { min: 0, max: pct ? 100 : Math.max(xLast(tr), ...sel.map(xLast)), label: big ? (!pct ? 'Time (h)' : tr.complete ? 'Time (% of cycle)' : 'Time (% of track; not a whole cycle)') : '' },
     y: { min: S.norm ? yLo : 0, max: ymax * (S.norm ? 1.02 : 1.05), label: big ? (S.norm ? 'Normalised intensity' : 'Mean intensity') : '',
       ticks: S.norm ? [0, 0.5, 1] : undefined },
     layers, id: big ? 'bigPlot' : undefined,
   });
 }
 
+const unfitRG = t => (t.unfit || []).filter(k => k === 'red' || k === 'green');   // the channels the phases are called from
 function viewTraces(el) {
   const nP = Math.ceil(sel.length / PAGE) || 1, list = sel.slice(page * PAGE, page * PAGE + PAGE);
   const rows = [];
   const used = ROLES.filter(r => S.ch[r.k]), fitMode = S.smoothMode === 'fit';
   for (const t of sel) for (let i = 0; i < t.n; i++)
-    rows.push([t.image, t.name, t.mother, t.complete ? 1 : 0, t.frames[i], t.tRel[i], ...used.map(r => t.prof[r.k] ? t.prof[r.k][i] : NaN),
-      ...(fitMode ? used.map(r => t.fit && t.fit[r.k] ? t.fit[r.k][i] : NaN) : []), t.calls ? t.calls[i] : '']);
+    rows.push([t.image, t.name, t.mother, t.complete ? 1 : 0, t.frames[i], t.tRel[i], 100 * t.tRel[i] / xLast(t), ...used.map(r => t.prof[r.k] ? t.prof[r.k][i] : NaN),
+      ...(fitMode ? used.map(r => t.fit && t.fit[r.k] ? t.fit[r.k][i] : NaN) : []), t.calls ? t.calls[i] : '', t.calls ? (t.callsFitted ? 'fitted curves' : 'smoothed data') : '']);
   CSV.traces = { name: 'Fucci_processed_traces.csv',
-    text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frame', 'Time_h', ...used.map(r => r.name.replace(/ /g, '_')),
-      ...(fitMode ? used.map(r => r.name.replace(/ /g, '_') + '_fit') : []), 'Call'], rows) };
+    text: toCSV(['Image_ID', 'Track', 'Mother?', 'Complete_cycle', 'Frame', 'Time_h', 'Percent_of_track', ...used.map(r => r.name.replace(/ /g, '_')),
+      ...(fitMode ? used.map(r => r.name.replace(/ /g, '_') + (r.k === 'cilia' || OWN_CURVE.includes(r.k) ? '_smooth' : '_fit')) : []), 'Call', 'Call_from'], rows) };
   const pager = nP > 1 ? `<div class="pager"><button type="button" class="mini" id="pgPrev" ${page ? '' : 'disabled'}>‹ Prev</button>
     Tracks ${page * PAGE + 1}–${Math.min(sel.length, (page + 1) * PAGE)} of ${sel.length}
     <button type="button" class="mini" id="pgNext" ${page < nP - 1 ? '' : 'disabled'}>Next ›</button></div>` : '';
   const key = roleCols().map(r => `<span><i style="background:${col(r.k)}"></i>${r.name} (${chLabel(S.ch[r.k])})</span>`).join('');
-  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${normText()}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'}${S.smoothMode === 'fit' ? ', fitted to the mean cycle' : ''} · click a plot to enlarge`,
+  el.innerHTML = card('Individual plots', `${sel.length} tracks · ${normText()}, ${S.smoothP} smoothing pass${S.smoothP === 1 ? '' : 'es'}${fitMode ? ', red and green fitted to the mean cycle' + (roleCols().some(r => OWN_CURVE.includes(r.k) && !pScaled(r.k)) ? `, blue and far-red smoothed over ${MARK_PERIOD} h (not fitted)` : '') : ''} · click a plot to enlarge`,
     csvTool('traces'),
-    `<div class="ctlrow"><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase call' + (S.smoothMode === 'fit' ? ' (from fitted curves)' : '') + '</span> ' + callKey() : ''}</div>
-     ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (mother)' : ''}${t.complete ? ' ✓' : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
-       : '<div class="empty">No tracks match the selection. Tick Mothers or Daughters, or untick Complete cycles only.</div>'}${pager}`);
+    `<div class="ctlrow"><label>x axis <select id="trX"><option value="pct">0–100% of ${sel.every(t => t.complete) ? 'cycle' : 'track'}</option><option value="h">hours, same scale</option></select></label><span class="callkey">${key}</span>${sel.some(t => t.calls) ? '<span style="color:' + col('sub') + '">strip: phase, ' + callSource(sel) + '</span> ' + callKey() : ''}</div>
+     ${sel.length ? `<div class="montage">${list.map(t => `<div class="cell" data-k="${esc(t.key)}"><div class="t"><span>${esc(t.name)}${t.mother ? ' (founder)' : ''}${t.complete ? ' ✓' : ' · partial'}${unfitRG(t).length ? ` <span style="color:#ffb35c" title="The mean cycle explains less than ${FIT_MIN_R2 * 100}% of this channel in this cell, so its own smoothed data are shown">${unfitRG(t).join(', ')} not fitted</span>` : ''}</span><span>${t.n} frames · ${fx(t.dur, 1)} h</span></div>${tracePlot(t, false)}</div>`).join('')}</div>`
+       : '<div class="empty">No tracks match the selection. Tick Founders or Daughters, or untick Complete cycles only.</div>'}${pager}`);
+  $('trX').value = TR.x;
+  $('trX').onchange = e => { TR.x = e.target.value; dirty.add('traces'); render(); };
   if ($('pgPrev')) { $('pgPrev').onclick = () => { page--; dirty.add('traces'); render(); }; $('pgNext').onclick = () => { page++; dirty.add('traces'); render(); }; }
   el.querySelectorAll('.cell').forEach(c => c.addEventListener('click', () => {
     const t = byKey.get(c.dataset.k);
@@ -1357,7 +1408,7 @@ function viewPhases(el) {
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · ${normText()} · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${S.smoothMode === 'fit' ? 'called from the fitted curves' : S.smoothC + ' smoothing passes'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), phCtl + strip + summary) +
+    card('Phase lengths', `${st.length} tracks · ${normText()} · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${callSource(st)}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), phCtl + strip + summary) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button>` + figTools('pRaster', 'Phase_calls'), raster) +
@@ -1525,12 +1576,22 @@ function viewLineage(el) {
     const place = t => {   // binary-tree layout: leaves in order, a mother centred between her daughters
       const kids = [...t.children].sort((a, b) => a.name < b.name ? -1 : 1);
       if (!kids.length) { Y.set(t, row++); return; }
+      if (kids.length === 1) {   // only one daughter followed: a step up (a) or down (b), as if her sister were there, so the division shows
+        const down = /b$/i.test(kids[0].name);
+        if (down) row++;
+        place(kids[0]);
+        Y.set(t, Y.get(kids[0]) + (down ? -1 : 1));
+        row = Math.max(row, Y.get(t) + 1);
+        return;
+      }
       kids.forEach(place);
       Y.set(t, mean(kids.map(k => Y.get(k))));
     };
     for (const r of roots) { place(r); row += 0.8; }
     const tMin = Math.min(...tracks.filter(t => t.image === img).map(t => t.tAbs[0])) - dtH;
     const tMax = Math.max(...tracks.filter(t => t.image === img).map(t => t.tAbs[t.n - 1])) + dtH;
+    // room for the longest name after the last frame (about 5 px a letter on a plot 760 px wide)
+    const labT = LIN.labels ? (tMax - tMin) * (5 * Math.max(...tracks.filter(t => t.image === img).map(t => t.name.length)) + 8) / 760 : 0;
     for (const t of tracks.filter(t => t.image === img)) {
       const y = Y.get(t);
       if (y === undefined) continue;
@@ -1544,12 +1605,12 @@ function viewLineage(el) {
         segs.push([xe, Math.min(y, ...ys), xe, Math.max(y, ...ys), col('fg')]);
         for (const k of t.children) if (k.tAbs[0] - dtH / 2 > xe) segs.push([xe, Y.get(k), k.tAbs[0] - dtH / 2, Y.get(k), col('fg')]);
       }
-      if (LIN.labels && (!t.parent || !t.children.length)) text.push([t.tAbs[t.n - 1] + dtH, y + 0.25, t.name, 'start', col('sub')]);
+      if (LIN.labels && (!t.parent || t.children.length < 2)) text.push([t.tAbs[t.n - 1] + dtH, y + 0.25, t.name, 'start', col('sub')]);
     }
     const H = Math.max(120, row * 9 + 56);
     const id = 'pLin' + images.indexOf(img);
     html += card(`Lineages: ${esc(shortImg(img))}`, `${roots.length} founder${roots.length === 1 ? '' : 's'}`, figTools(id, 'Lineage_' + img.replace(/[^\w.-]+/g, '_')),
-      svgPlot({ id, w: 820, h: Math.min(H, 4000), m: { l: 20, r: LIN.labels ? 40 : 12 }, x: { min: tMin, max: tMax + (LIN.labels ? 3 * dtH : 0), label: 'Time (h)' },
+      svgPlot({ id, w: 820, h: Math.min(H, 4000), m: { l: 20, r: LIN.labels ? 40 : 12 }, x: { min: tMin, max: tMax + labT, label: 'Time (h)' },
         y: { min: row, max: -0.8, ticks: [] }, layers: [{ segs, w: 1 }, { rects }, { text, fs: 8 }] }));
   }
   el.innerHTML = card('Lineage trees', `all ${tracks.length} tracks (selection not applied)`, csvTool('cycles', 'Cycle lengths CSV'),
@@ -1611,7 +1672,7 @@ if (window.opener) {
   });
   try { window.opener.postMessage({ type: 'fucci-ready' }, '*'); } catch (e) { /* opener gone */ }
 }
-// ?example=tracked|sa|h2bsa|ca|h1ca|qucci|arl|sa_nd loads an example (sim = arl); ?tab=traces|interp|phases|motion|division|lineage|sim opens a view
+// ?example=tracked|df1_2a|df1_ca|micromass|sa|h2bsa|ca|h1ca|qucci|arl|sa_nd loads an example (sim = arl); ?tab=traces|interp|phases|motion|division|lineage|sim opens a view
 const qs = new URLSearchParams(location.search);
 const qTab = qs.get('tab') && document.querySelector(`#tabs button[data-v="${qs.get('tab')}"]`);
 if (qTab) qTab.click();
