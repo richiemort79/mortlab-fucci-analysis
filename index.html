@@ -50,16 +50,16 @@
             <select id="example">
               <option value="">Choose…</option>
               <optgroup label="Real cells">
-                <option value="tracked" title="Mouse fibroblasts: 24 tracks from 5 movies, 20 min frames, tracked by hand with Fucci_Tools (Ford et al. 2018)">Arl13b-Fucci2a, NIH 3T3</option>
-                <option value="df1_2a" title="Chick fibroblasts: 28 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H2B-Fucci2a, DF1</option>
+                <option value="tracked" title="Mouse fibroblasts: 24 tracks from 5 movies, 20 min frames, tracked by hand with Fucci_Tools (Ford et al. 2018)">Arl13b-Fucci(SA), NIH 3T3</option>
+                <option value="df1_2a" title="Chick fibroblasts: 28 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H2B-Fucci(SA), DF1</option>
                 <option value="df1_ca" title="Chick fibroblasts: 32 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H1.0-Fucci(CA), DF1</option>
                 <option value="micromass" title="Chick limb bud cells: 21 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H1.0-Fucci(CA), micromass</option>
               </optgroup>
               <optgroup label="Simulated">
-                <option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option>
+                <option value="sa">Fucci(SA)</option><option value="h2bsa">H2B-Fucci(SA)</option>
                 <option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option>
                 <option value="qucci" title="Grown to confluence (110 h), so cells enter G0">Qucci</option>
-                <option value="arl">Arl13b-Fucci2a</option>
+                <option value="arl">Arl13b-Fucci(SA)</option>
                 <option value="sa_nd" title="The Fucci(SA) example plus 10 cells arrested in G1, for the Around division tab">Fucci(SA) + non-dividing</option>
               </optgroup>
             </select>
@@ -70,7 +70,7 @@
           <div class="ctl"><label for="dt">Time step (min)</label><input type="number" id="dt" min="0.01" step="any" value="20"></div>
           <div class="ctl"><label for="cal">Pixel size (µm/px)</label><input type="number" id="cal" min="0.0001" step="any" value="0.42"></div>
           <div class="ctl"><label for="preset">Reporter</label>
-            <select id="preset"><option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option><option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option><option value="qucci">Qucci</option><option value="arl">Arl13b-Fucci2a</option></select></div>
+            <select id="preset"><option value="sa">Fucci(SA)</option><option value="h2bsa">H2B-Fucci(SA)</option><option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option><option value="qucci">Qucci</option><option value="arl">Arl13b-Fucci(SA)</option></select></div>
         </fieldset>
         <fieldset>
           <legend title="Which results column holds each colour. Tick to plot.">Channels</legend>
@@ -170,7 +170,7 @@
           <section>
             <h4>Phase calls</h4>
             <p>Red and green are smoothed again (10 passes), then each frame is called from two thresholds (0.2):</p>
-            <table class="tbl keytbl"><thead><tr><th></th><th>Fucci(SA), <a href="https://doi.org/10.4161/15384101.2015.945381" target="_blank" rel="noopener" title="Mort et al., 2014">Fucci2a</a></th><th>Fucci(CA), Qucci</th></tr></thead><tbody>
+            <table class="tbl keytbl"><thead><tr><th></th><th><a href="https://doi.org/10.4161/15384101.2015.945381" target="_blank" rel="noopener" title="Mort et al., 2014">Fucci(SA)</a></th><th>Fucci(CA), Qucci</th></tr></thead><tbody>
               <tr><td><i style="background:#7d8cff"></i>neither</td><td>early G1</td><td>no signal</td></tr>
               <tr><td><i style="background:#ff5a5a"></i>red only</td><td>G1</td><td>G1</td></tr>
               <tr><td><i style="background:#ffdc32"></i>both</td><td>G1/S</td><td>G2/M</td></tr>
@@ -186,7 +186,7 @@
             changes faster than about 8 h after that, and stops at the last measured frame, because a cilium can be lost between two frames. In the interpolated cycle, cells are lined up on the
             appearance and loss of their cilium, and the mean is drawn between the median times of the two.
             With <i>Each track</i>, 1 is the cell's plateau length (the mean of the longest half of its curve), so a curve can pass 1.</p>
-            <p>On simulated Fucci2a cells with a 1.5 h G1/S, this measures 1.9 h; the running mean gives 2.8 h.</p>
+            <p>On simulated Fucci(SA) cells with a 1.5 h G1/S, this measures 1.9 h; the running mean gives 2.8 h.</p>
           </section>
           <section>
             <h4>Interpolated cycle</h4>
@@ -262,6 +262,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612280200"></script>
+<script src="app.js?v=202612280300"></script>
 </body>
 </html>

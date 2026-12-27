@@ -16,7 +16,7 @@ Every plot can be saved as SVG or PNG, and every table as CSV.
 
 Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University.
 
-![The interpolated cell cycle of 15 tracked Arl13b-Fucci2a cells: hCdt1 (red), hGem (green) and cilia length (dashed)](docs/screenshot.png)
+![The interpolated cell cycle of 15 tracked Arl13b-Fucci(SA) cells: hCdt1 (red), hGem (green) and cilia length (dashed)](docs/screenshot.png)
 
 > **Research software: use at your own risk.** Read *About the analysis* on the page for the methods and their limits, and check the phase calls against your movies before relying on the results.
 
@@ -43,11 +43,11 @@ The Fucci_Tools results table: one row per cell per frame.
 - **Complete cycles:** tracks followed from one division to the next. Where lineages are recorded past the daughters (as in the simulator), that means a track with both a mother and daughters. In a Fucci_Tools table, a daughter counts if Geminin is at its late-cycle peak in its last four frames, because the mitosis click can be a frame early or late.
 - **Minimal input:** a Manual Tracking table (`Track, Slice, X, Y`) is enough for the MSD tab.
 - **Calibration:** set the time step and pixel size in the left panel. Simulator exports (`FucciSim_<reporter>_<interval>min`) set these, and the reporter, automatically.
-- **Reporters:** the same list as the simulator: Fucci(SA)/Fucci2a, H2B-Fucci(SA), Fucci(CA), H1.0-Fucci(CA), Qucci and Arl13b-Fucci2a. Qucci adds a G0 call from the p27K⁻ (cyan) channel, scaled across the whole dataset so only quiescent cells pass its threshold.
+- **Reporters:** the same list as the simulator: Fucci(SA), H2B-Fucci(SA), Fucci(CA), H1.0-Fucci(CA), Qucci and Arl13b-Fucci(SA). Qucci adds a G0 call from the p27K⁻ (cyan) channel, scaled across the whole dataset so only quiescent cells pass its threshold.
 
 Example data are included in [`examples/`](examples) and load from the **Example data** menu on the page, which also sets the reporter:
-- Mouse NIH 3T3 fibroblasts with Arl13b-Fucci2a, tracked with Fucci_Tools (5 movies, 20 min frames, 0.42 µm/px).
-- Chick cells from Sudderick et al. (2026), 10 min frames: DF1 fibroblasts with H2B-Fucci2a (28 tracks, 16 complete cycles) or H1.0-Fucci(CA) (32 tracks, 15 complete), and limb micromass culture with H1.0-Fucci(CA) (21 tracks, 11 complete).
+- Mouse NIH 3T3 fibroblasts with Arl13b-Fucci(SA), tracked with Fucci_Tools (5 movies, 20 min frames, 0.42 µm/px).
+- Chick cells from Sudderick et al. (2026), 10 min frames: DF1 fibroblasts with H2B-Fucci(SA) (28 tracks, 16 complete cycles) or H1.0-Fucci(CA) (32 tracks, 15 complete), and limb micromass culture with H1.0-Fucci(CA) (21 tracks, 11 complete).
 - A small simulator export for each reporter, in [`examples/simulator/`](examples/simulator).
 
 The chick sets are clean cells selected for demonstration, not for statistics; [`tools/curate_chick.py`](tools/curate_chick.py) gives the rules and corrections. Their pixel size (0.67 µm) was measured from the scale bars of the paper's DF1 videos and is assumed for the micromass.
@@ -56,12 +56,12 @@ The simulated sets were exported at 20 min frames with 5% noise; the reporter is
 
 | File | Reporter | Run |
 |---|---|---|
-| `FucciSim_sa_20min_Results.csv` | Fucci(SA) / Fucci2a | 72 h, 4 starting cells, 82 tracks |
+| `FucciSim_sa_20min_Results.csv` | Fucci(SA) | 72 h, 4 starting cells, 82 tracks |
 | `FucciSim_h2bsa_20min_Results.csv` | H2B-Fucci(SA) | 72 h, 4 starting cells, 60 tracks |
 | `FucciSim_ca_20min_Results.csv` | Fucci(CA) | 72 h, 4 starting cells, 60 tracks |
 | `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 4 starting cells, 82 tracks |
 | `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 2 starting cells, 106 tracks; grown to confluence, so cells enter G0 |
-| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 4 starting cells, 78 tracks, with cilia lengths |
+| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci(SA) | 72 h, 4 starting cells, 78 tracks, with cilia lengths |
 
 ## Normalisation
 Two settings under **Processing** control how intensities are scaled before the traces are drawn and the phases called.
@@ -81,7 +81,7 @@ On the dataset and movie scales the red and green thresholds are fractions of th
 - **Track median** (default): one value per cell. Corrects differences between cells without changing the shape of their curves, so with **Each track** it only matters for channels that hardly change, which are always put on the dataset scale.
 - **Each time point**: red ÷ reference in the same frame. Also corrects shared changes over time such as focus, but only suits a marker that is constant through the cycle.
 
-Histone markers may not be constant: H2B and H1.0 roughly double through the cycle in the simulator. Cyan cannot be the reference for Qucci (p27K⁻) or Arl13b-Fucci2a (the cilium).
+Histone markers may not be constant: H2B and H1.0 roughly double through the cycle in the simulator. Cyan cannot be the reference for Qucci (p27K⁻) or Arl13b-Fucci(SA) (the cilium).
 
 As a guide to what to expect, tracks from the example data were cut to 8 h pieces and their phase calls (running mean) compared with those of the full tracks:
 
@@ -89,7 +89,7 @@ As a guide to what to expect, tracks from the example data were cut to 8 h piece
 |---|---|---|---|
 | Fucci(SA), simulated | 89% | 95% | 95% |
 | H2B-Fucci(SA), simulated | 87% | 95% | 95% |
-| Arl13b-Fucci2a, tracked cells | 80% | 88% | 91% |
+| Arl13b-Fucci(SA), tracked cells | 80% | 88% | 91% |
 
 ## Links
 `?example=tracked`, `df1_2a`, `df1_ca` or `micromass` for the real cells, or a reporter (`sa`, `h2bsa`, `ca`, `h1ca`, `qucci`, `arl`) for the simulated sets, loads an example, and `?tab=traces|interp|phases|motion|lineage` opens a tab. For example:

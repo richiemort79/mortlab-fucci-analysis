@@ -1372,8 +1372,7 @@ function viewPhases(el) {
   });
   const strip = svgPlot({ id: 'pStrip', w: W, h: H, m: { b: mB }, x: { min: -0.6, max: xEnd, ticks: cols.map((_, i) => xAt(i)), tickFmt: x => { const i = cols.findIndex((_, j) => xAt(j) === x); return `${cols[i].tick}\nn = ${cols[i].v.length}`; } },
     y: { min: yLow, max: ymax, label: pct ? 'Share of the cycle (%)' : 'Duration (h)' }, layers });
-  const phCtl = `<div class="ctlrow" style="margin-top:10px"><label>Show <select id="phUnit"><option value="h">hours</option><option value="pct">${S.complete ? '% of the cycle' : '% of the track'}</option></select></label>
-    <span class="sub">box: median and quartiles · whiskers: furthest within 1.5 × IQR · points: single cells · right of the dashed line: totals</span></div>`;
+  const phCtl = `<div class="ctlrow" style="margin-top:10px"><label>Show <select id="phUnit"><option value="h">hours</option><option value="pct">${S.complete ? '% of the cycle' : '% of the track'}</option></select></label></div>`;
   // summary raster ("Summarise tracks plot"): one row per track, absolute time
   const dtH = S.dt / 60, rects = [];
   st.forEach((s, j) => s.t.calls.forEach((c, i) => rects.push([s.t.tAbs[i] - dtH / 2, s.t.tAbs[i] + dtH / 2, j + 0.1, j + 0.9, col(CALL_COL[c])])));
@@ -1405,7 +1404,7 @@ function viewPhases(el) {
   const perTrack = `<div class="tblwrap"><table class="tbl"><thead><tr><th>Track</th><th>frames</th>${ph.map(p => `<th>${p[1]} (h)</th>`).join('')}<th>G1 to onset</th><th>S/G2/M</th><th>length (h)</th></tr></thead><tbody>${st.map(s =>
     `<tr><td>${esc(s.t.name)}${s.t.mother ? ' (m)' : ''}</td><td>${s.t.n}</td>${ph.map(([c]) => `<td>${fx(s.h[c])}</td>`).join('')}<td>${fx(s.onset)}</td><td>${fx(s.post)}</td><td>${fx(s.total)}</td></tr>`).join('')}</tbody></table></div>`;
   el.innerHTML =
-    card('Phase lengths', `${st.length} tracks · ${normText()} · thresholds R ${S.thrR}, G ${S.thrG}${S.scheme === 'qucci' ? (qRange ? `, p27K⁻ ${S.thrQ} of ${fx(qRange[1], 0)} (${qRange[2] ? 'G0 level set' : 'auto: assumes some cells are in G0'})` : ', no p27K⁻ channel for G0') : ''} · ${callSource(st)}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), phCtl + strip + summary) +
+    card('Phase lengths', `${st.length} tracks${S.scheme !== 'qucci' ? '' : !qRange ? ' · no p27K⁻ channel for G0' : qRange[2] ? '' : ' · G0 level auto: assumes some cells are in G0'}`, csvTool('phaseSum', 'Summary CSV') + figTools('pStrip', 'Phase_lengths'), phCtl + strip + summary) +
     card('Phase fractions over time', `all ${tracks.length} tracks, as in the simulator`, csvTool('fractions'), overall +
       `<div class="grid2"><div>${pPop}<div style="text-align:right;margin-top:4px">${figTools('pPop', 'Tracked_cells')}</div></div><div>${pFrac}<div style="text-align:right;margin-top:4px">${figTools('pFrac', 'Phase_fractions')}</div></div></div>`) +
     card('Calls per frame', callKey(), `<button type="button" class="mini" data-export="calls" title="Every tracked point with its phase call">Calls CSV</button>` + figTools('pRaster', 'Phase_calls'), raster) +
