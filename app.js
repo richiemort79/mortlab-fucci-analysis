@@ -265,7 +265,7 @@ function readSettings() {
   S = {
     dt: Math.max(1e-3, num('dt', 20)), cal: Math.max(1e-6, num('cal', 1)), preset: $('preset').value, scheme: SCHEME[$('preset').value] || 'sa', thrQ: num('thrQ', 0.75), qTop: num('qTop', NaN),
     useM: $('useM').checked, useD: $('useD').checked, complete: $('complete').checked, minLen: Math.max(2, num('minLen', 5)),
-    smoothP: Math.max(0, Math.round(num('smoothP', 1))), norm: $('normBy').value !== 'none', normBy: $('normBy').value, refCh: $('refCh').value, refBy: $('refBy').value, bg: Math.max(0, num('bg', 0)), smoothMode: $('smoothMode').value,
+    smoothP: Math.max(0, Math.round(num('smoothP', 1))), smoothI: Math.max(0, Math.round(num('smoothI', 10))), norm: $('normBy').value !== 'none', normBy: $('normBy').value, refCh: $('refCh').value, refBy: $('refBy').value, bg: Math.max(0, num('bg', 0)), smoothMode: $('smoothMode').value,
     smoothC: Math.max(0, Math.round(num('smoothC', 10))), thrR: num('thrR', 0.2), thrG: num('thrG', 0.2),
     theme: $('theme').value, ch: {}, plot: {},
   };
@@ -371,7 +371,7 @@ function channelValues() {
     for (const q of ['red', 'green']) if (t.val[q] && q !== k) t.val[q] = t.val[q].map((x, i) => (x - S.bg) * f[i]);
   }
 }
-const normText = () => ({ track: 'normalised per track', dataset: 'normalised to the whole dataset', image: 'normalised to each movie', none: 'raw' })[S.normBy] +
+const normText = () => ({ track: 'scaled 0–1 per track', dataset: 'scaled 0–1 over the whole dataset', image: 'scaled 0–1 over each movie', none: 'raw' })[S.normBy] +
   (refInfo.on ? `, red and green ÷ ${ROLES.find(r => r.k === S.refCh).name.toLowerCase()} (${S.refBy === 'track' ? 'track median' : 'each time point'})` : '');
 // frame-to-frame noise (SD) of one track, from each point's distance to the middle of its neighbours
 function noiseSD(a) {
@@ -403,7 +403,7 @@ function findEmpty() {
     if (span > EMPTY_SPAN * median(T.map(t => noiseSD(t.ch[c])))) continue;
     emptyCh[r.k] = true;
     if (callRole(r.k)) notes.push(`${nm} does not change by more than its noise in this dataset, so phase calls that use it are not reliable.`);
-    else if (S.plot[r.k] && S.norm) notes.push(`${nm} does not change by more than its noise in this dataset, so it is not drawn. Set Normalise 0–1 to Off to see its raw values.`);
+    else if (S.plot[r.k] && S.norm) notes.push(`${nm} does not change by more than its noise in this dataset, so it is not drawn. Set Scale 0–1 to Off to see its raw values.`);
   }
   $('chNote').innerHTML = notes.map(esc).join('<br>');
   $('chNote').hidden = !notes.length;
@@ -530,7 +530,7 @@ function selectTracks() {
   sel = tracks.filter(t => (t.mother ? S.useM : S.useD) && t.n >= S.minLen && (!S.complete || t.complete));
 }
 
-// "Fit to mean cycle" smoothing. Tracks are registered on two landmarks from their own phase calls: G1/S (green onset,
+// "Fit traces". Tracks are registered on two landmarks from their own phase calls: G1/S (green onset,
 // the start of the yellow) and the red fall (its end). The template for each channel is the mean of the selected tracks
 // after warping them piecewise-linearly so their landmarks sit at the mean landmark positions (averaging unaligned
 // tracks would blur the transitions and lengthen the yellow). Each track is then fitted with the template warped back
@@ -1056,6 +1056,8 @@ function meanCI(rowsArr) {
 }
 // renorm: null = automatic: on, as Fucci_Tools, except on a shared scale, where it would hide the levels just kept
 const INT = { renorm: null, speed: false };
+// extra smoothing of each resampled track before averaging, for an idealised cycle: in 100ths of the cycle, so the same at any frame rate
+const smoothN = (a, n) => { for (let p = 0; p < n; p++) smooth(a); return a; };
 function viewInterp(el) {
   const renorm = INT.renorm ?? !sharedNorm();
   const NP = 100, use = sel.filter(t => t.n >= 2), roles = roleCols(), xs = [...Array(NP).keys()];
@@ -1063,7 +1065,7 @@ function viewInterp(el) {
   const per = {}, layers = [], legend = [], meanRows = xs.map(i => [i]);
   let cilNote = '';
   for (const r of roles) {
-    const arr = use.filter(t => t.prof[r.k]).map(t => resample(t.prof[r.k], NP));
+    const arr = use.filter(t => t.prof[r.k]).map(t => smoothN(resample(t.prof[r.k], NP), r.k === 'cilia' ? 0 : S.smoothI));   // cilia have their own curve
     if (!arr.length) continue;
     per[r.k] = arr;
     if (r.k === 'cilia') {

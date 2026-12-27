@@ -24,7 +24,7 @@ Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University
 | Tab | What you get |
 |---|---|
 | **Intensity traces** | One plot per track: each channel smoothed and normalised 0–1 (per track as in Fucci_Tools, or on a scale shared by the dataset or movie), with a strip showing the phase call at every frame. By default each track is fitted to the mean cycle, aligned on its own G1/S, giving smooth curves; the phase calls then come from the fitted curves. Cells the mean cycle describes poorly (R² < 0.6) are marked and keep their own smoothed data. Blue and far-red markers are not fitted: every track is smoothed in the same way over 1 h. A plain running mean is the alternative. The x axis runs 0–100% of the track (of the cycle, for a complete one), or in hours on one scale for all cells. Click a plot to enlarge it. |
-| **Interpolated cycle** | Each track is resampled to 100 points (% of the track), then the tracks are averaged and the mean rescaled to 0–1, giving a mean ± 95% CI per channel. Arl13b data shows the cilia length; other reporters show the blue channel (histone or p27 markers). Speed through the cycle is optional. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
+| **Interpolated cycle** | Each track is resampled to 100 points (% of the track) and smoothed (10 passes by default), then the tracks are averaged and the mean rescaled to 0–1, giving a mean ± 95% CI per channel. Arl13b data shows the cilia length; other reporters show the blue channel (histone or p27 markers). Speed through the cycle is optional. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
 | **Phase lengths** | Calls each frame red, yellow, green or blue from thresholds on the smoothed red and green channels, then sums the time in each phase per track. Shows a box plot with every cell as a point (in hours or as % of the cycle; the phases are those of the chosen reporter, with the G1, S/G2/M and whole-cycle totals set apart), a summary table, the fraction of cells in each phase over time (as in the simulator) and a calls-per-frame raster. The calls can be saved as an MTrackJ file (one track per run of frames with one call, in the call colour) to overlay on the movie in ImageJ, and as a per-frame CSV. |
 | **Migration & MSD** | Time-ensemble MSD (Charsooghi et al. 2011). MSD is averaged for each time window (the lag: how many frames apart two positions are); the fit starts at a 2-frame window and stops where the MSD first decreases. *D* = slope / 4 with an intercept; α comes from the log–log slope. Also shows pair counts, origin-zeroed tracks coloured by phase, and per-track accumulated and Euclidean distance, speed, persistence (Euclidean / accumulated), *D*, α and Hurst exponent *H* = α/2 (from each track's own time-averaged MSD). |
 | **Lineage trees** | One tree per mother against time, each cell coloured frame by frame by its phase call or by its channel mix. Also gives cycle lengths of complete cycles and sister–sister and mother–daughter correlations. |
@@ -66,7 +66,7 @@ The simulated sets were exported at 20 min frames with 5% noise; the reporter is
 ## Normalisation
 Two settings under **Processing** control how intensities are scaled before the traces are drawn and the phases called.
 
-**Normalise 0–1** sets the scale:
+**Scale 0–1** sets the scale:
 
 | Setting | Scale | Use it for |
 |---|---|---|
@@ -77,13 +77,13 @@ Two settings under **Processing** control how intensities are scaled before the 
 
 On the dataset and movie scales the red and green thresholds are fractions of the shared range, so check the calls against the movie (**Download MTrackJ overlay**) and adjust them if needed.
 
-**Divide red and green by** corrects for differences in labelling, using a marker present in every nucleus in the cyan or far-red channel. The background you enter (the intensity where there are no cells) is subtracted from both channels first. The **Reference value** is either:
+**Normalise to** divides red and green by a reference. It corrects for differences in labelling, using a marker present in every nucleus in the cyan or far-red channel. The background you enter (the intensity where there are no cells) is subtracted from both channels first. The **Reference value** is either:
 - **Track median** (default): one value per cell. Corrects differences between cells without changing the shape of their curves, so with **Each track** it only matters for channels that hardly change, which are always put on the dataset scale.
 - **Each time point**: red ÷ reference in the same frame. Also corrects shared changes over time such as focus, but only suits a marker that is constant through the cycle.
 
 Histone markers may not be constant: H2B and H1.0 roughly double through the cycle in the simulator. Cyan cannot be the reference for Qucci (p27K⁻) or Arl13b-Fucci(SA) (the cilium).
 
-As a guide to what to expect, tracks from the example data were cut to 8 h pieces and their phase calls (running mean) compared with those of the full tracks:
+As a guide to what to expect, tracks from the example data were cut to 8 h pieces and their phase calls (Fit traces off) compared with those of the full tracks:
 
 | Example | Each track | Whole dataset | Each movie |
 |---|---|---|---|

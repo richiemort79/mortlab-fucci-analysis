@@ -6,7 +6,7 @@
 <title>Fucci Analysis – The Mort Lab</title>
 <link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
 <!-- bump ?v=202612132100 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
-<link rel="stylesheet" href="style.css?v=202612280200">
+<link rel="stylesheet" href="style.css?v=202612280610">
 </head>
 <body>
 <header class="site-header">
@@ -87,15 +87,19 @@
         </fieldset>
         <fieldset>
           <legend>Processing</legend>
-          <div class="ctl"><label for="smoothP">Smoothing, plots</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
-          <div class="ctl"><label for="smoothMode">Trace curves</label><select id="smoothMode"><option value="fit" selected>Fit to mean cycle</option><option value="mean">Running mean</option></select></div>
-          <div class="ctl"><label for="normBy" title="Each track suits complete cycles. Use Whole dataset if some cells may not cycle, or Each movie if brightness also differs between movies.">Normalise 0–1</label><select id="normBy"><option value="track">Each track</option><option value="dataset">Whole dataset</option><option value="image">Each movie</option><option value="none">Off (raw)</option></select></div>
-          <div class="ctl"><label for="refCh" title="Corrects red and green using a marker in every nucleus, such as H2B">Divide by</label><select id="refCh"><option value="">Nothing</option><option value="cyan">Cyan (blue)</option><option value="fred">Far-red</option></select></div>
+          <div class="ctl"><label for="refCh" title="Divides red and green by a marker in every nucleus, such as H2B">Normalise to</label><select id="refCh"><option value="">Nothing</option><option value="cyan">Cyan (blue)</option><option value="fred">Far-red</option></select></div>
           <div id="refCtl" hidden><div class="ctl"><label for="refBy" title="Track median corrects differences between cells. Each time point also corrects focus and bleaching, but only if the marker is constant through the cycle.">Reference value</label><select id="refBy"><option value="track">Track median</option><option value="frame">Each time point</option></select></div>
           <div class="ctl"><label for="bg" title="The intensity where there are no cells">Background intensity</label><input type="number" id="bg" min="0" step="any" value="0"></div>
           </div>
           <p class="hint" id="refNote" style="color:#ffb35c" hidden></p>
-          <div class="ctl"><label for="smoothC">Smoothing, calls</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
+          <div class="ctl"><label for="smoothMode" title="Fits the average red and green curves of the complete cycles, lined up on G1/S, to each cell. Phases are called from the fit. Off: each cell's own smoothed data.">Fit traces</label><select id="smoothMode"><option value="fit" selected>To mean cycle</option><option value="mean">Off</option></select></div>
+          <div class="ctl subhead"><label title="Passes of a three-point running mean">Smoothing passes</label></div>
+          <div class="subgroup">
+          <div class="ctl"><label for="smoothP" title="Each cell's own data. With Fit traces on, it also slightly changes the phase calls.">Individual traces</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
+          <div class="ctl"><label for="smoothI" title="Only the interpolated cycle plot and its mean CSV, on top of the trace smoothing">Interpolated cycle</label><input type="number" id="smoothI" min="0" max="50" step="1" value="10"></div>
+          <div class="ctl"><label for="smoothC" title="Red and green, before the thresholds are applied. With Fit traces on, it also slightly changes the fitted curves.">Phase calls</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
+          </div>
+          <div class="ctl"><label for="normBy" title="Each track suits complete cycles. Use Whole dataset if some cells may not cycle, or Each movie if brightness also differs between movies.">Scale 0–1</label><select id="normBy"><option value="track">Each track</option><option value="dataset">Whole dataset</option><option value="image">Each movie</option><option value="none">Off (raw)</option></select></div>
           <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
           <div class="ctl"><label for="thrG">Green threshold</label><input type="number" id="thrG" min="0" max="1" step="0.05" value="0.2"></div>
           <div id="qCtl" hidden><div class="ctl"><label for="thrQ">p27K⁻ threshold (G0)</label><input type="number" id="thrQ" min="0" max="1" step="0.05" value="0.75"></div>
@@ -145,7 +149,17 @@
             <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage tool</a> overrides both.</p>
           </section>
           <section>
-            <h4>Normalisation</h4>
+            <h4>Normalising to a marker</h4>
+            <p>Corrects red and green for labelling brightness, using a nuclear marker <i>C</i> in the cyan or far-red channel:</p>
+            <div class="eq"><i>I</i>′ = <i>m</i> (<i>I</i> − <i>bg</i>) / (<i>C</i> − <i>bg</i>)</div>
+            <p><i>bg</i> is the intensity where there are no cells; <i>m</i> is a constant, the dataset median of <i>C</i> − <i>bg</i>. <i>C</i> − <i>bg</i> is never taken below 10% of <i>m</i>.</p>
+            <ul>
+              <li><b>Track median</b>: one value per cell. Corrects differences between cells; use it with the dataset or movie scale.</li>
+              <li><b>Each time point</b>: also corrects focus, but the marker must be constant through the cycle. H2B and H1.0 double in the simulator.</li>
+            </ul>
+          </section>
+          <section>
+            <h4>Scaling 0–1</h4>
             <p>Each channel is smoothed (three-point running mean), then scaled 0–1:</p>
             <ul>
               <li><b>Each track</b>: its own minimum to maximum. Best for complete cycles.</li>
@@ -156,16 +170,6 @@
             <p>On the dataset and movie scales a threshold of 0.2 means 20% of the shared range, so check the calls against the movie.</p>
             <p>With <i>Each track</i>, a channel that hardly changes in a track (range under 6 × its noise) uses the dataset scale, so noise is not mistaken for
             cycling. A channel with no signal in the whole dataset (range under 5 × noise) is not drawn.</p>
-          </section>
-          <section>
-            <h4>Dividing by a reference</h4>
-            <p>Corrects red and green for labelling brightness, using a nuclear marker <i>C</i> in the cyan or far-red channel:</p>
-            <div class="eq"><i>I</i>′ = <i>m</i> (<i>I</i> − <i>bg</i>) / (<i>C</i> − <i>bg</i>)</div>
-            <p><i>bg</i> is the intensity where there are no cells; <i>m</i> is a constant, the dataset median of <i>C</i> − <i>bg</i>. <i>C</i> − <i>bg</i> is never taken below 10% of <i>m</i>.</p>
-            <ul>
-              <li><b>Track median</b>: one value per cell. Corrects differences between cells; use it with the dataset or movie scale.</li>
-              <li><b>Each time point</b>: also corrects focus, but the marker must be constant through the cycle. H2B and H1.0 double in the simulator.</li>
-            </ul>
           </section>
           <section>
             <h4>Phase calls</h4>
@@ -179,18 +183,18 @@
             <p><b>G0</b> is p27K⁻ above 0.75 on its own dataset scale. The top of that scale is the G0 level you enter, or the 99th percentile, which is only right if some cells are in G0.</p>
           </section>
           <section>
-            <h4>Fit to mean cycle</h4>
+            <h4>Fit traces</h4>
             <p>Complete cycles are aligned on the start and end of the G1/S overlap (green on, red off) and averaged. That mean is fitted to each cell by least
             squares, and the phases are called from the fitted curves. Cells that fit poorly (R² &lt; 0.6) and incomplete cycles keep their smoothed data; poor fits are marked. Blue and far-red are not fitted, only smoothed over 1 h. In the chick data this lowers the histone peak at division by about 5%, and by 28% at most.</p>
             <p><b>Cilia length</b> gets its own curve in each cell, not the mean cycle's shape: it steps from 0 to the mean of the first three lengths, smooths out
             changes faster than about 8 h after that, and stops at the last measured frame, because a cilium can be lost between two frames. In the interpolated cycle, cells are lined up on the
             appearance and loss of their cilium, and the mean is drawn between the median times of the two.
             With <i>Each track</i>, 1 is the cell's plateau length (the mean of the longest half of its curve), so a curve can pass 1.</p>
-            <p>On simulated Fucci(SA) cells with a 1.5 h G1/S, this measures 1.9 h; the running mean gives 2.8 h.</p>
+            <p>On simulated Fucci(SA) cells with a 1.5 h G1/S, this measures 1.9 h; with the fit off, 2.8 h.</p>
           </section>
           <section>
             <h4>Interpolated cycle</h4>
-            <p>Each track is resampled to 100 points and averaged: mean ± 95% CI (1.96 × SD / √<i>n</i>). The mean is then rescaled to 0–1, as in Fucci_Tools, except on the dataset and movie scales.</p>
+            <p>Each track is resampled to 100 points, smoothed (10 more passes; cilia excepted) and averaged: mean ± 95% CI (1.96 × SD / √<i>n</i>). This is an idealised cycle: the smoothing broadens sharp events such as the histone peak at division. The mean is then rescaled to 0–1, as in Fucci_Tools, except on the dataset and movie scales.</p>
           </section>
           <section>
             <h4>Phase lengths</h4>
@@ -262,6 +266,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612280300"></script>
+<script src="app.js?v=202612280630"></script>
 </body>
 </html>

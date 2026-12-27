@@ -150,3 +150,4 @@ dialog#big::backdrop { background: rgba(0,0,0,.6); }
 
 /* labels with a hover tip */
 .ctl label[title], legend[title] { cursor: help; text-decoration: underline dotted #666; text-underline-offset: 3px; }
+.subgroup { margin: 0 0 6px 2px; padding-left: 8px; border-left: 2px solid #2a2a2a; }
