@@ -18,6 +18,8 @@ Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University
 
 ![The interpolated cell cycle of 15 tracked Arl13b-Fucci2a cells: hCdt1 (red), hGem (green) and cilia length (dashed)](docs/screenshot.png)
 
+> **Research software: use at your own risk.** Read *About the analysis* on the page for the methods and their limits, and check the phase calls against your movies before relying on the results.
+
 ## What it does
 | Tab | What you get |
 |---|---|

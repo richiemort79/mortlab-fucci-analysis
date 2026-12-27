@@ -6,7 +6,7 @@
 <title>Fucci Analysis – The Mort Lab</title>
 <link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
 <!-- bump ?v=202612132100 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
-<link rel="stylesheet" href="style.css?v=202612261800">
+<link rel="stylesheet" href="style.css?v=202612271400">
 </head>
 <body>
 <header class="site-header">
@@ -41,6 +41,7 @@
       from manual tracking in ImageJ, exported from the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a>,
       or made from TrackMate or FluoroFate tracking with the <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">Fucci lineage tool</a>.
       Files are read in your browser and never uploaded.</p>
+    <p class="notice"><b>Research software: use at your own risk.</b> Read <a href="#about" onclick="document.getElementById('about').open = true">About the analysis</a> for the methods and their limits, and check the phase calls against your movies before relying on the results.</p>
 
     <div class="app">
       <aside class="panel" id="controls">
@@ -136,7 +137,7 @@
     </div>
 
     <div class="below">
-      <details class="about">
+      <details class="about" id="about">
         <summary>About the analysis</summary>
         <div class="about-cols">
           <section>
