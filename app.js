@@ -1453,7 +1453,9 @@ function viewMotion(el) {
   const segs = [], hue = i => `hsl(${(i * 137.508) % 360} 70% ${S.theme === 'light' ? 42 : 62}%)`;
   use.forEach((t, k) => { for (let i = 1; i < t.n; i++)
     segs.push([t.xu[i - 1] - t.xu[0], -(t.yu[i - 1] - t.yu[0]), t.xu[i] - t.xu[0], -(t.yu[i] - t.yu[0]), M.colour === 'calls' && t.calls ? col(CALL_COL[t.calls[i]]) : hue(k)]); });
-  const pZero = svgPlot({ id: 'pZero', w: 420, h: 420, m: { l: 52, r: 12, t: 10, b: 40 }, x: { min: -R, max: R, label: 'X (µm)' }, y: { min: -R, max: R, label: 'Y (µm)' },
+  const zt = niceTicks(-R, R, 6);   // the same marks on both axes
+  const pZero = svgPlot({ id: 'pZero', w: 420, h: 406, m: { l: 52, r: 12, t: 10, b: 40 },   // a square plot area (356 × 356), so 1 µm is the same length on both axes
+    x: { min: -R, max: R, label: 'X (µm)', ticks: zt }, y: { min: -R, max: R, label: 'Y (µm)', ticks: zt },
     layers: [{ segs, w: 1, op: 0.85 }] });
   const sp = per.map(p => p.speed).filter(Number.isFinite), stv = per.map(p => p.straight).filter(Number.isFinite);
   const res = [
