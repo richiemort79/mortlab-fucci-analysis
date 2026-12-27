@@ -6,7 +6,7 @@
 <title>Fucci Analysis – The Mort Lab</title>
 <link rel="icon" href="https://wp.lancs.ac.uk/mortlab/files/2019/11/cropped-logo-2-270x270.png">
 <!-- bump ?v=202612132100 whenever app.js or style.css change, so a browser never pairs this page with a cached old script -->
-<link rel="stylesheet" href="style.css?v=202612271400">
+<link rel="stylesheet" href="style.css?v=202612280200">
 </head>
 <body>
 <header class="site-header">
@@ -36,37 +36,33 @@
 <main>
   <div class="wrap">
     <h1>Fucci track analysis</h1>
-    <p class="intro">Plots and statistics for Fucci time-lapse tracks in the
-      <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> results-table format,
-      from manual tracking in ImageJ, exported from the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a>,
-      or made from TrackMate or FluoroFate tracking with the <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">Fucci lineage tool</a>.
-      Files are read in your browser and never uploaded.</p>
-    <p class="notice"><b>Research software: use at your own risk.</b> Read <a href="#about" onclick="document.getElementById('about').open = true">About the analysis</a> for the methods and their limits, and check the phase calls against your movies before relying on the results.</p>
+    <p class="intro">Plots and statistics for <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> tracks,
+      including those from the <a href="https://richiemort79.github.io/mortlab-fucci-sim/">Fucci simulator</a> and <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage tool</a>. Files stay in your browser.</p>
+    <p class="notice"><b>Research software: use at your own risk.</b> Read <a href="#about" onclick="document.getElementById('about').open = true">About the analysis</a> and check the phase calls against your movies.</p>
 
     <div class="app">
       <aside class="panel" id="controls">
         <fieldset>
           <legend>Data</legend>
-          <div id="drop" tabindex="0" role="button">Drop results tables here<br>or click to choose (.csv, .xls, .txt)</div>
+          <div id="drop" tabindex="0" role="button">Drop results tables here<br>or click to choose</div>
           <input type="file" id="file" accept=".csv,.xls,.txt,.tsv" multiple hidden>
           <label for="example" class="exlabel">Or load example data</label>
             <select id="example">
               <option value="">Choose…</option>
               <optgroup label="Real cells">
-                <option value="tracked" title="24 tracks from 5 movies, 20 min frames, tracked by hand with Fucci_Tools (Ford et al. 2018)">Arl13b-Fucci2a</option>
-                <option value="df1_2a" title="Chick DF1 fibroblasts: 28 tracks (16 complete cycles) from 3 movies, 10 min frames, 48 h, tracked by hand with Fucci_Tools; a random selection of clean cells (Sudderick et al. 2026)">H2B-Fucci2a, chick DF1 fibroblasts</option>
-                <option value="df1_ca" title="Chick DF1 fibroblasts: 32 tracks (15 complete cycles) from 3 movies, 10 min frames, 48 h, tracked by hand with Fucci_Tools; a random selection of clean cells (Sudderick et al. 2026)">H1.0-Fucci(CA), chick DF1 fibroblasts</option>
-                <option value="micromass" title="Primary chick limb bud micromass culture: 12 tracks (6 complete cycles) from 2 movies, 10 min frames, tracked by hand with Fucci_Tools; all the clean cells (Sudderick et al. 2026)">H1.0-Fucci(CA), chick limb micromass</option>
+                <option value="tracked" title="Mouse fibroblasts: 24 tracks from 5 movies, 20 min frames, tracked by hand with Fucci_Tools (Ford et al. 2018)">Arl13b-Fucci2a, NIH 3T3</option>
+                <option value="df1_2a" title="Chick fibroblasts: 28 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H2B-Fucci2a, DF1</option>
+                <option value="df1_ca" title="Chick fibroblasts: 32 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H1.0-Fucci(CA), DF1</option>
+                <option value="micromass" title="Chick limb bud cells: 21 tracks from 3 movies, 10 min frames, tracked by hand with Fucci_Tools (Sudderick et al. 2026)">H1.0-Fucci(CA), micromass</option>
               </optgroup>
-              <optgroup label="Simulated (4 founders, 72 h)">
+              <optgroup label="Simulated">
                 <option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option>
                 <option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option>
-                <option value="qucci" title="2 founders, 110 h: grown to confluence, so cells enter G0">Qucci (to confluence)</option>
+                <option value="qucci" title="Grown to confluence (110 h), so cells enter G0">Qucci</option>
                 <option value="arl">Arl13b-Fucci2a</option>
-                <option value="sa_nd" title="The Fucci(SA) example plus 10 cells that never divide and stay red (arrested in G1), tracked for the whole movie: for comparing dividing cells with cells not seen to divide (the Around division tab)">Fucci(SA) + non-dividing cells</option>
+                <option value="sa_nd" title="The Fucci(SA) example plus 10 cells arrested in G1, for the Around division tab">Fucci(SA) + non-dividing</option>
               </optgroup>
             </select>
-          <p class="hint">Fucci_Tools results tables, or tracks from the simulator or the <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage tool</a>.</p>
           <div id="dataSummary">No data loaded.</div>
         </fieldset>
         <fieldset>
@@ -77,38 +73,34 @@
             <select id="preset"><option value="sa">Fucci(SA) / Fucci2a</option><option value="h2bsa">H2B-Fucci(SA)</option><option value="ca">Fucci(CA)</option><option value="h1ca">H1.0-Fucci(CA)</option><option value="qucci">Qucci</option><option value="arl">Arl13b-Fucci2a</option></select></div>
         </fieldset>
         <fieldset>
-          <legend>Channels</legend>
+          <legend title="Which results column holds each colour. Tick to plot.">Channels</legend>
           <div class="chmap" id="chmap"></div>
-          <p class="hint">Which results column holds each colour, as in the Fucci_Tools profile (0 = none). Tick to plot.</p>
           <p class="hint" id="chNote" style="color:#ffb35c" hidden></p>
         </fieldset>
         <fieldset>
           <legend>Tracks</legend>
-          <div class="ctl check"><input type="checkbox" id="useM"><label for="useM">Founders (birth not seen)</label></div>
-          <div class="ctl check"><input type="checkbox" id="useD" checked><label for="useD">Daughters (complete or partial)</label></div>
-          <div class="ctl check"><input type="checkbox" id="complete"><label for="complete">Complete cycles only</label></div>
-          <p class="hint">Complete: followed from birth to division (✓); founders and daughters cut short are partial. A daughter with recorded daughters, or in a Fucci_Tools
-            table a daughter whose Geminin is at its late-cycle peak in its last four frames.</p>
-          <div class="ctl"><label for="minLen">Min. track length (frames)</label><input type="number" id="minLen" min="2" step="1" value="5"></div>
+          <div class="ctl check"><input type="checkbox" id="useM"><label for="useM" title="The first cell tracked in each family: birth not seen">Mothers</label></div>
+          <div class="ctl check"><input type="checkbox" id="useD" checked><label for="useD">Daughters</label></div>
+          <div class="ctl check"><input type="checkbox" id="complete"><label for="complete" title="Followed from birth to division (✓)">Complete cycles only</label></div>
+          <div class="ctl"><label for="minLen">Min. frames</label><input type="number" id="minLen" min="2" step="1" value="5"></div>
           <p class="hint" id="selSummary"></p>
         </fieldset>
         <fieldset>
           <legend>Processing</legend>
-          <div class="ctl"><label for="smoothP">Smoothing passes (plots)</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
+          <div class="ctl"><label for="smoothP">Smoothing, plots</label><input type="number" id="smoothP" min="0" max="50" step="1" value="1"></div>
           <div class="ctl"><label for="smoothMode">Trace curves</label><select id="smoothMode"><option value="fit" selected>Fit to mean cycle</option><option value="mean">Running mean</option></select></div>
-          <div class="ctl"><label for="normBy">Normalise 0–1</label><select id="normBy"><option value="track">Each track</option><option value="dataset">Whole dataset</option><option value="image">Each movie</option><option value="none">Off (raw)</option></select></div>
-          <p class="hint">Each track suits complete cycles. Use Whole dataset if some cells may not cycle, or Each movie if brightness also differs between movies.</p>
-          <div class="ctl"><label for="refCh">Divide red and green by</label><select id="refCh"><option value="">Nothing</option><option value="cyan">Cyan (blue)</option><option value="fred">Far-red</option></select></div>
-          <div id="refCtl" hidden><div class="ctl"><label for="refBy">Reference value</label><select id="refBy"><option value="track">Track median</option><option value="frame">Each time point</option></select></div>
-          <div class="ctl"><label for="bg">Background intensity</label><input type="number" id="bg" min="0" step="any" value="0"></div>
-          <p class="hint">For a marker in every nucleus, such as H2B. Track median corrects differences between cells, so it mainly matters with Whole dataset or Each movie. Each time point divides by the reference in the same frame, so it also corrects focus and bleaching, but only if the marker is constant through the cycle. Background: the intensity where there are no cells.</p></div>
+          <div class="ctl"><label for="normBy" title="Each track suits complete cycles. Use Whole dataset if some cells may not cycle, or Each movie if brightness also differs between movies.">Normalise 0–1</label><select id="normBy"><option value="track">Each track</option><option value="dataset">Whole dataset</option><option value="image">Each movie</option><option value="none">Off (raw)</option></select></div>
+          <div class="ctl"><label for="refCh" title="Corrects red and green using a marker in every nucleus, such as H2B">Divide by</label><select id="refCh"><option value="">Nothing</option><option value="cyan">Cyan (blue)</option><option value="fred">Far-red</option></select></div>
+          <div id="refCtl" hidden><div class="ctl"><label for="refBy" title="Track median corrects differences between cells. Each time point also corrects focus and bleaching, but only if the marker is constant through the cycle.">Reference value</label><select id="refBy"><option value="track">Track median</option><option value="frame">Each time point</option></select></div>
+          <div class="ctl"><label for="bg" title="The intensity where there are no cells">Background intensity</label><input type="number" id="bg" min="0" step="any" value="0"></div>
+          </div>
           <p class="hint" id="refNote" style="color:#ffb35c" hidden></p>
-          <div class="ctl"><label for="smoothC">Smoothing passes (calls)</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
+          <div class="ctl"><label for="smoothC">Smoothing, calls</label><input type="number" id="smoothC" min="0" max="50" step="1" value="10"></div>
           <div class="ctl"><label for="thrR">Red threshold</label><input type="number" id="thrR" min="0" max="1" step="0.05" value="0.2"></div>
           <div class="ctl"><label for="thrG">Green threshold</label><input type="number" id="thrG" min="0" max="1" step="0.05" value="0.2"></div>
           <div id="qCtl" hidden><div class="ctl"><label for="thrQ">p27K⁻ threshold (G0)</label><input type="number" id="thrQ" min="0" max="1" step="0.05" value="0.75"></div>
-          <div class="ctl"><label for="qTop">p27K⁻ G0 level</label><input type="number" id="qTop" min="0" step="any" placeholder="auto"></div>
-          <p class="hint">Raw p27K⁻ intensity of a quiescent nucleus (e.g. from a confluent control). Blank: the brightest 1% of the data, which is only right if some cells are in G0.</p></div>
+          <div class="ctl"><label for="qTop" title="Raw p27K⁻ intensity of a quiescent nucleus. Blank: the brightest 1% of the data, which is only right if some cells are in G0.">p27K⁻ G0 level</label><input type="number" id="qTop" min="0" step="any" placeholder="auto"></div>
+          </div>
         </fieldset>
         <fieldset>
           <legend>Export</legend>
@@ -147,7 +139,7 @@
             <h4>Input</h4>
             <p>A <a href="https://github.com/richiemort79/fucci_tools" target="_blank" rel="noopener">Fucci_Tools</a> results table (<a href="https://doi.org/10.1007/978-1-0716-1538-6_21" target="_blank" rel="noopener">Van Kerckvoorde et al., 2021</a>), comma- or tab-separated, with one row per cell per frame:
             <code>Image_ID, Track, Mother?, Frame, X, Y, Ch1_Mean…</code> A cilia <code>Length</code> column is read if present. <code>Track, Slice, X, Y</code> is enough for migration.</p>
-            <p>Founder <code>1</code> divides into <code>1a</code> and <code>1b</code>, then <code>1aa</code>, <code>1ab</code>…</p>
+            <p>Mother <code>1</code> divides into <code>1a</code> and <code>1b</code>, then <code>1aa</code>, <code>1ab</code>…</p>
             <p><b>Complete cycles</b> (✓) run from one division to the next: a cell with a mother and daughters in the table. Where only first daughters were
             tracked, a daughter counts if Geminin in her last four frames is within 80% of its late-cycle peak. A <code>Complete_Cycle</code> column from the
             <a href="https://richiemort79.github.io/mortlab-fucci-lineages/">lineage tool</a> overrides both.</p>
@@ -189,7 +181,7 @@
           <section>
             <h4>Fit to mean cycle</h4>
             <p>Complete cycles are aligned on the start and end of the G1/S overlap (green on, red off) and averaged. That mean is fitted to each cell by least
-            squares, and the phases are called from the fitted curves. Cells that fit poorly (R² &lt; 0.6) and incomplete cycles keep their smoothed data. These cells are marked. Blue and far-red markers are not part of the Fucci cycle, so they are not fitted: every track is smoothed in the same way over 1 h, which lowers the histone peak at division by about 5% in a typical chick cell (measured on the full data) and up to 28% where it is only a frame or two long. The points are the data before this smoothing.</p>
+            squares, and the phases are called from the fitted curves. Cells that fit poorly (R² &lt; 0.6) and incomplete cycles keep their smoothed data; poor fits are marked. Blue and far-red are not fitted, only smoothed over 1 h. In the chick data this lowers the histone peak at division by about 5%, and by 28% at most.</p>
             <p><b>Cilia length</b> gets its own curve in each cell, not the mean cycle's shape: it steps from 0 to the mean of the first three lengths, smooths out
             changes faster than about 8 h after that, and stops at the last measured frame, because a cilium can be lost between two frames. In the interpolated cycle, cells are lined up on the
             appearance and loss of their cilium, and the mean is drawn between the median times of the two.
@@ -209,7 +201,7 @@
           <section>
             <h4>MTrackJ overlay</h4>
             <p>Load the file in ImageJ with MTrackJ to check calls against the movie. Each run of one call is a coloured track. The cluster is the family; the track number
-            is the cell (founder 1, a = 2, b = 3, aa = 4…) followed by the run. In cluster 3, track 32 is the second run of 3b. <b>Calls CSV</b> lists every point.</p>
+            is the cell (mother 1, a = 2, b = 3, aa = 4…) followed by the run. In cluster 3, track 32 is the second run of 3b. <b>Calls CSV</b> lists every point.</p>
           </section>
           <section>
             <h4>Migration &amp; MSD</h4>
@@ -223,7 +215,7 @@
             <h4>Around division</h4>
             <p>Every division aligned at the mother's last frame, whichever tracks are selected, as in <a href="https://doi.org/10.1371/journal.pbio.3002316" target="_blank" rel="noopener">Riddell et al. (2023)</a>, Fig 1.
             Curves are mean ± 95% CI; a daughter's first step includes the separation at cytokinesis. <i>D</i> comes from 3 h windows, using lags up to 1.5 h, with CIs from resampling tracks 400 times.
-            Cells <i>not seen to divide</i> are founders without daughters.</p>
+            Cells <i>not seen to divide</i> are numbered tracks without daughters.</p>
           </section>
           <section>
             <h4>Lineage trees</h4>
@@ -270,6 +262,6 @@
   });
 })();
 </script>
-<script src="app.js?v=202612280110"></script>
+<script src="app.js?v=202612280200"></script>
 </body>
 </html>

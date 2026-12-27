@@ -27,7 +27,7 @@ Built by [The Mort Lab](https://wp.lancs.ac.uk/mortlab/) at Lancaster University
 | **Interpolated cycle** | Each track is resampled to 100 points (% of the track), then the tracks are averaged and the mean rescaled to 0–1, giving a mean ± 95% CI per channel. Arl13b data shows the cilia length; other reporters show the blue channel (histone or p27 markers). Speed through the cycle is optional. Exports the Fucci_Tools *Normalised Interpolated Data* table. |
 | **Phase lengths** | Calls each frame red, yellow, green or blue from thresholds on the smoothed red and green channels, then sums the time in each phase per track. Shows a box plot with every cell as a point (in hours or as % of the cycle; the phases are those of the chosen reporter, with the G1, S/G2/M and whole-cycle totals set apart), a summary table, the fraction of cells in each phase over time (as in the simulator) and a calls-per-frame raster. The calls can be saved as an MTrackJ file (one track per run of frames with one call, in the call colour) to overlay on the movie in ImageJ, and as a per-frame CSV. |
 | **Migration & MSD** | Time-ensemble MSD (Charsooghi et al. 2011). MSD is averaged for each time window (the lag: how many frames apart two positions are); the fit starts at a 2-frame window and stops where the MSD first decreases. *D* = slope / 4 with an intercept; α comes from the log–log slope. Also shows pair counts, origin-zeroed tracks coloured by phase, and per-track accumulated and Euclidean distance, speed, persistence (Euclidean / accumulated), *D*, α and Hurst exponent *H* = α/2 (from each track's own time-averaged MSD). |
-| **Lineage trees** | One tree per founder against time, each cell coloured frame by frame by its phase call or by its channel mix. Also gives cycle lengths of complete cycles and sister–sister and mother–daughter correlations. |
+| **Lineage trees** | One tree per mother against time, each cell coloured frame by frame by its phase call or by its channel mix. Also gives cycle lengths of complete cycles and sister–sister and mother–daughter correlations. |
 
 ## Input
 The Fucci_Tools results table: one row per cell per frame.
@@ -37,7 +37,7 @@ The Fucci_Tools results table: one row per cell per frame.
 ```
 
 - **File types:** comma- or tab-separated (`.csv`, or ImageJ's `.xls`/`.txt`). Extra columns, such as the cilia measurements, are ignored. You can load several files at once.
-- **Track names:** a founder `1` divides into `1a` and `1b`. The simulator carries on to `1aa`, `1ab`, and so on. A track's parent is its name minus the last letter.
+- **Track names:** a mother `1` divides into `1a` and `1b`. The simulator carries on to `1aa`, `1ab`, and so on. A track's parent is its name minus the last letter.
 - **Channels:** the column for each colour is set as in the Fucci_Tools profile. The default, `12304`, is Ch1 cyan, Ch2 green, Ch3 red and Ch4 brightfield.
 - **Cilia:** the Fucci_Tools `Length` column (cilia length in pixels) is read and plotted for Arl13b data. Each cell gets its own smooth curve, which steps from 0 to the mean of the first three lengths, is scaled to the cell's plateau length, and stops at the last measured frame, because a cilium can be lost between two frames.
 - **Complete cycles:** tracks followed from one division to the next. Where lineages are recorded past the daughters (as in the simulator), that means a track with both a mother and daughters. In a Fucci_Tools table, a daughter counts if Geminin is at its late-cycle peak in its last four frames, because the mitosis click can be a frame early or late.
@@ -46,24 +46,22 @@ The Fucci_Tools results table: one row per cell per frame.
 - **Reporters:** the same list as the simulator: Fucci(SA)/Fucci2a, H2B-Fucci(SA), Fucci(CA), H1.0-Fucci(CA), Qucci and Arl13b-Fucci2a. Qucci adds a G0 call from the p27K⁻ (cyan) channel, scaled across the whole dataset so only quiescent cells pass its threshold.
 
 Example data are included in [`examples/`](examples) and load from the **Example data** menu on the page, which also sets the reporter:
-- Arl13b-Fucci2a cells tracked with Fucci_Tools (5 movies, 20 min frames, 0.42 µm/px).
-- Chick DF1 fibroblasts with H2B-Fucci2a, called H2B-Fucci(SA)2 in the paper (Sudderick et al., 2026): 28 tracks, 16 complete cycles, 3 movies, 10 min frames, 48 h.
-- The same cell line with H1.0-Fucci(CA), called H1.0-Fucci(CA)2 in the paper: 32 tracks, 15 complete cycles, 3 movies, 10 min frames, 48 h.
-- Chick limb bud micromass culture with H1.0-Fucci(CA) (Sudderick et al., 2026): 12 tracks, 6 complete cycles, 2 movies, 10 min frames.
+- Mouse NIH 3T3 fibroblasts with Arl13b-Fucci2a, tracked with Fucci_Tools (5 movies, 20 min frames, 0.42 µm/px).
+- Chick cells from Sudderick et al. (2026), 10 min frames: DF1 fibroblasts with H2B-Fucci2a (28 tracks, 16 complete cycles) or H1.0-Fucci(CA) (32 tracks, 15 complete), and limb micromass culture with H1.0-Fucci(CA) (21 tracks, 11 complete).
 - A small simulator export for each reporter, in [`examples/simulator/`](examples/simulator).
 
-The three chick tables are selections from the original tracking tables, made by [`tools/curate_chick.py`](tools/curate_chick.py), which lists every correction and rule. No measurement was altered. Cells were left out if the mean cycle fits their red or green poorly (R² < 0.6) or if the track jumps more than 60 pixels between frames, along with their descendants. Whole families were then drawn at random until there were at least 15 complete cycles, as in the Arl13b set; for the micromass only 6 passed, and all are included. They are clean examples for trying the page, not a fair sample: do not use them to estimate averages or variability. The DF1 pixel size (0.67 µm) was measured by lining the tracks up with the nuclei in the paper's S1 and S2 Videos, which carry a 50 µm scale bar; both gave 0.670 µm. The micromass movies could not be matched to a video, so they are assumed to have the same pixel size, and their speeds and distances are provisional.
+The chick sets are clean cells selected for demonstration, not for statistics; [`tools/curate_chick.py`](tools/curate_chick.py) gives the rules and corrections. Their pixel size (0.67 µm) was measured from the scale bars of the paper's DF1 videos and is assumed for the micromass.
 
 The simulated sets were exported at 20 min frames with 5% noise; the reporter is set from the file name:
 
 | File | Reporter | Run |
 |---|---|---|
-| `FucciSim_sa_20min_Results.csv` | Fucci(SA) / Fucci2a | 72 h, 4 founders, 82 tracks |
-| `FucciSim_h2bsa_20min_Results.csv` | H2B-Fucci(SA) | 72 h, 4 founders, 60 tracks |
-| `FucciSim_ca_20min_Results.csv` | Fucci(CA) | 72 h, 4 founders, 60 tracks |
-| `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 4 founders, 82 tracks |
-| `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 2 founders, 106 tracks; grown to confluence, so cells enter G0 |
-| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 4 founders, 78 tracks, with cilia lengths |
+| `FucciSim_sa_20min_Results.csv` | Fucci(SA) / Fucci2a | 72 h, 4 starting cells, 82 tracks |
+| `FucciSim_h2bsa_20min_Results.csv` | H2B-Fucci(SA) | 72 h, 4 starting cells, 60 tracks |
+| `FucciSim_ca_20min_Results.csv` | Fucci(CA) | 72 h, 4 starting cells, 60 tracks |
+| `FucciSim_h1ca_20min_Results.csv` | H1.0-Fucci(CA) | 72 h, 4 starting cells, 82 tracks |
+| `FucciSim_qucci_20min_Results.csv` | Qucci | 110 h, 2 starting cells, 106 tracks; grown to confluence, so cells enter G0 |
+| `FucciSim_arl_20min_Results.csv` | Arl13b-Fucci2a | 72 h, 4 starting cells, 78 tracks, with cilia lengths |
 
 ## Normalisation
 Two settings under **Processing** control how intensities are scaled before the traces are drawn and the phases called.

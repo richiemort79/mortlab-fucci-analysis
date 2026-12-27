@@ -35,7 +35,8 @@ followed to its own division (the paper plots them as complete cycles).
 3. Cells left out by rule (new names), with their descendants; a founder takes its whole family with it:
   - not fitted: the page's mean cycle explains less than 60% (R2 < 0.6) of the cell's red or green. Only complete cycles can be
     tested. The list (UNFIT) was read from the page with all the corrected tracks loaded and its default settings.
-  - jump: the track moves more than 60 pixels (40 um) between two recorded frames, so it may have moved to another cell.
+  - jump (DF1 only): the track moves more than 60 pixels (40 um) between two recorded frames, so it may have moved to another cell.
+    Not applied to the micromass: tracks of these primary cells are noisier, and the rule would leave only 6 cycles.
 
 4. Selection. The families left that hold a complete cycle are put in random order (fixed SEED) and taken whole until there are at
 least TARGET complete cycles, as many as in the Arl13b example, or no families are left.
@@ -45,7 +46,8 @@ averages or how variable the cells are.
 """
 import csv, math, pathlib, random
 root = pathlib.Path(__file__).resolve().parent.parent
-SEED, TARGET, JUMP = 1, 15, 60
+SEED, TARGET = 1, 15
+JUMP = {'df1_2a': 60, 'df1_ca': 60, 'micromass': math.inf}
 SETS = {
     'df1_2a': ('Fucci 2A vs CA_181024_x20_2024_2A_Tracking Table_renamed (20.03.25).csv', 'DF1_H2B-Fucci2a_Results.csv'),
     'df1_ca': ('Fucci 2A vs CA_181024_x20_2024_CA_Tracking Table_renamed (20.03.25).csv', 'DF1_H1.0-FucciCA_Results.csv'),
@@ -97,7 +99,7 @@ def select(kind, hdr, rows):
     why = {t: 'not fitted' for t in UNFIT[kind].split()}
     for t, R in T.items():
         step = max((math.hypot(int(b[X]) - int(a[X]), int(b[Y]) - int(a[Y])) for a, b in zip(R, R[1:])), default=0)
-        if step > JUMP: why[t] = (why[t] + ', ' if t in why else '') + f'jump {step:.0f} px'
+        if step > JUMP[kind]: why[t] = (why[t] + ', ' if t in why else '') + f'jump {step:.0f} px'
     left_out = lambda t: any(t[:n] in why for n in range(len(str(founder(t))), len(t) + 1))   # itself or an ancestor
     fam = {}
     for t in T:

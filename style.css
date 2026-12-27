@@ -147,3 +147,6 @@ dialog#big::backdrop { background: rgba(0,0,0,.6); }
 .simgo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 2px; }
 .simgo .subbtn { width: auto; text-decoration: none; display: inline-block; }
 .simgo .hint { margin: 0; }
+
+/* labels with a hover tip */
+.ctl label[title], legend[title] { cursor: help; text-decoration: underline dotted #666; text-underline-offset: 3px; }
