@@ -974,7 +974,7 @@ function rawTable() {
   return toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', ...chans.map(c => c === LEN ? 'Length' : `Ch${c}_Mean`)],
     tracks.flatMap(t => t.frames.map((f, i) => [t.image, t.name, t.mother, f, t.px[i], t.py[i], ...chans.map(c => t.ch[c] ? t.ch[c][i] : NaN)])));
 }
-const viewerSettings = () => ({ calls: tracks.some(t => t.calls) ? callsCSV() : '', dt: S.dt, cal: S.cal, ch: S.ch });
+const viewerSettings = () => ({ calls: tracks.some(t => t.calls) ? callsCSV() : '', dt: S.dt, cal: S.cal, ch: S.ch, preset: S.preset });
 function viewerSend() {
   Object.assign(viewer, { data: tracks, n: tracks.length });
   viewerPost({ type: 'fucci-tracks', csv: rawTable(), cell: viewer.cell, ...viewerSettings() });
