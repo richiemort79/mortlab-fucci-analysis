@@ -713,11 +713,13 @@ function update() {
   if (page * PAGE >= sel.length) page = 0;
   for (const v of ['traces', 'interp', 'phases', 'motion', 'division', 'lineage', 'sim']) dirty.add(v);
   render();
+  viewerUpdate();
 }
 
 $('mdfBtn').addEventListener('click', () => exportCalls('mdf'));
 function render() {
   $('mdfBtn').disabled = !tracks.length;
+  $('viewerBtn').disabled = !tracks.length || simulated();
   if (!dirty.has(activeView)) return;
   dirty.delete(activeView);
   const el = $('v-' + activeView);
@@ -933,17 +935,17 @@ function callRuns() {
   }
   return { ph, keys, out };
 }
+// every tracked point with its phase call
+function callsCSV() {
+  const { ph, out } = callRuns(), nm = Object.fromEntries([...ph, ['-', 'not called']]), rows = [];
+  for (const [img, g] of out) for (const rs of g.fams.values()) for (const r of rs) for (let i = r.i; i <= r.j; i++)
+    rows.push([img, r.t.name, r.t.mother, r.t.frames[i], r.t.px[i], r.t.py[i], r.c, nm[r.c], r.cluster, r.id]);
+  rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[8] - b[8] || a[9] - b[9] || a[3] - b[3]);
+  return toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', 'Call', 'Phase', 'MTrackJ_Cluster', 'MTrackJ_Track'], rows);
+}
 function exportCalls(kind) {
-  const { ph, out } = callRuns(), hex = c => (c === '-' ? '#ffffff' : PAL.dark[CALL_COL[c]]).slice(1).toUpperCase();
-  const nm = Object.fromEntries([...ph, ['-', 'not called']]);
-  if (kind === 'calls') {
-    const rows = [];
-    for (const [img, g] of out) for (const rs of g.fams.values()) for (const r of rs) for (let i = r.i; i <= r.j; i++)
-      rows.push([img, r.t.name, r.t.mother, r.t.frames[i], r.t.px[i], r.t.py[i], r.c, nm[r.c], r.cluster, r.id]);
-    rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[8] - b[8] || a[9] - b[9] || a[3] - b[3]);
-    download('Phase_calls_per_frame.csv', toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', 'Call', 'Phase', 'MTrackJ_Cluster', 'MTrackJ_Track'], rows), 'text/csv');
-    return;
-  }
+  if (kind === 'calls') { download('Phase_calls_per_frame.csv', callsCSV(), 'text/csv'); return; }
+  const { out } = callRuns(), hex = c => (c === '-' ? '#ffffff' : PAL.dark[CALL_COL[c]]).slice(1).toUpperCase();
   for (const [img, g] of out) {
     const L = [...MDF_HEAD, 'Assembly 1 FFFFFF'];
     for (const [fam, rs] of [...g.fams].sort((a, b) => a[0] - b[0])) {
@@ -958,6 +960,47 @@ function exportCalls(kind) {
     download((img || 'Fucci') + '_phase_calls.mdf', L.join('\n') + '\n', 'text/plain');
   }
 }
+
+/* ---------------- the track viewer ----------------
+   Sends the tracks, as loaded (not smoothed or normalised), and their phase calls to the track viewer page, which shows each cell
+   in its movie. The viewer opens in its own tab and is reused, so its movie stays loaded; when a setting changes here, the
+   new calls follow by themselves. The data go straight from tab to tab: nothing is uploaded, and nothing comes back. */
+const VIEWER_URL = location.protocol === 'file:' ? new URL('../mortlab-fucci-viewer/index.html', location.href).href : 'https://richiemort79.github.io/mortlab-fucci-viewer/';
+const viewer = { win: null, data: null, n: 0, cell: null, wait: 0, live: false, timer: 0 };
+const viewerPost = m => viewer.win.postMessage(m, VIEWER_URL.startsWith('file:') ? '*' : new URL(VIEWER_URL).origin);   // a page on disk has no origin to name
+const simulated = () => tracks.every(t => /^FucciSim_/i.test(t.image));
+function rawTable() {
+  const chans = [...new Set(tracks.flatMap(t => Object.keys(t.ch).map(Number)))].sort((a, b) => a - b);
+  return toCSV(['Image_ID', 'Track', 'Mother?', 'Frame', 'X', 'Y', ...chans.map(c => c === LEN ? 'Length' : `Ch${c}_Mean`)],
+    tracks.flatMap(t => t.frames.map((f, i) => [t.image, t.name, t.mother, f, t.px[i], t.py[i], ...chans.map(c => t.ch[c] ? t.ch[c][i] : NaN)])));
+}
+const viewerSettings = () => ({ calls: tracks.some(t => t.calls) ? callsCSV() : '', dt: S.dt, cal: S.cal, ch: S.ch });
+function viewerSend() {
+  Object.assign(viewer, { data: tracks, n: tracks.length });
+  viewerPost({ type: 'fucci-tracks', csv: rawTable(), cell: viewer.cell, ...viewerSettings() });
+}
+function openViewer(t) {
+  const w = window.open('', 'fucci-viewer');   // the viewer already open, or a new empty tab
+  if (!w) { alert('The browser blocked the new tab. Allow pop-ups for this page.'); return; }
+  viewer.win = w; viewer.cell = t ? { image: t.image, name: t.name } : null; viewer.live = false;
+  let blank = false;
+  try { blank = w.location.href === 'about:blank'; } catch (e) { /* another origin, so a page is there already */ }
+  clearTimeout(viewer.wait);
+  if (blank) w.location.href = VIEWER_URL;   // it asks for the tracks once it has loaded
+  else { viewerSend(); w.focus(); viewer.wait = setTimeout(() => { if (!viewer.live) w.location.href = VIEWER_URL; }, 4000); }   // no answer: not the viewer any more
+}
+window.addEventListener('message', e => {
+  if (!viewer.win || e.source !== viewer.win || !e.data) return;
+  if (e.data.type === 'fucci-viewer-ready' && tracks.length) viewerSend();
+  else if (e.data.type === 'fucci-viewer-got') { viewer.live = true; clearTimeout(viewer.wait); }
+});
+// new calls for the tracks the viewer already has
+function viewerUpdate() {
+  clearTimeout(viewer.timer);
+  if (!viewer.live || viewer.win.closed || viewer.data !== tracks || viewer.n !== tracks.length) return;
+  viewer.timer = setTimeout(() => viewerPost({ type: 'fucci-calls', ...viewerSettings() }), 250);
+}
+$('viewerBtn').addEventListener('click', () => openViewer());
 
 const shortImg = s => s.length > 28 ? '…' + s.slice(-27) : s;
 const roleCols = () => ROLES.filter(r => S.plot[r.k] && S.ch[r.k] && !hiddenCh(r.k));
@@ -1039,7 +1082,8 @@ function viewTraces(el) {
   el.querySelectorAll('.cell').forEach(c => c.addEventListener('click', () => {
     const t = byKey.get(c.dataset.k);
     $('bigBody').innerHTML = `<h3 style="margin:0 0 6px;font-size:0.95rem">Track ${esc(t.name)} <span class="sub" style="color:#9a9a9a;font-weight:400">${esc(t.image)} · frames ${t.frames[0]}–${t.frames[t.n - 1]}</span>
-      <span style="float:right">${figTools('bigPlot', 'Track_' + t.name)}</span></h3>${tracePlot(t, true)}`;
+      <span style="float:right">${simulated() ? '' : '<button type="button" class="mini" id="bigView" title="Opens this cell in the track viewer. You need its movie as a TIFF">View in movie</button> '}${figTools('bigPlot', 'Track_' + t.name)}</span></h3>${tracePlot(t, true)}`;
+    if ($('bigView')) $('bigView').onclick = () => openViewer(t);
     $('big').showModal();
   }));
 }
