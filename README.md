@@ -46,7 +46,7 @@ The Fucci_Tools results table: one row per cell per frame.
 - **Reporters:** the same list as the simulator: Fucci(SA), H2B-Fucci(SA), Fucci(CA), H1.0-Fucci(CA), Qucci and Arl13b-Fucci(SA). Qucci adds a G0 call from the p27K⁻ (cyan) channel, scaled across the whole dataset so only quiescent cells pass its threshold.
 
 Example data are included in [`examples/`](examples) and load from the **Example data** menu on the page, which also sets the reporter:
-- Mouse NIH 3T3 fibroblasts with Arl13b-Fucci(SA), tracked with Fucci_Tools (5 movies, 20 min frames, 0.42 µm/px).
+- Mouse NIH 3T3 fibroblasts with Arl13b-Fucci(SA), tracked with Fucci_Tools (5 movies, 20 min frames, 0.63 µm/px).
 - Chick cells from Sudderick et al. (2026), 10 min frames: DF1 fibroblasts with H2B-Fucci(SA) (28 tracks, 16 complete cycles) or H1.0-Fucci(CA) (32 tracks, 15 complete), and limb micromass culture with H1.0-Fucci(CA) (21 tracks, 11 complete).
 - A small simulator export for each reporter, in [`examples/simulator/`](examples/simulator).
 

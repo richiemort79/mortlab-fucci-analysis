@@ -218,7 +218,7 @@ async function getExample(path) {
 const README = ' <a href="https://github.com/richiemort79/mortlab-fucci-analysis#input" target="_blank" rel="noopener">Details</a>';
 const DF1_NOTE = 'Selected cells, for demonstration.' + README, MM_NOTE = 'Selected cells, for demonstration. Pixel size assumed.' + README;
 const REAL = {
-  tracked: { file: 'Arl13bCerulean-Fucci2a_Example_Results.csv', dt: 20, cal: 0.42, preset: 'arl' },   // from fucci_tools_profile.txt
+  tracked: { file: 'Arl13bCerulean-Fucci2a_Example_Results.csv', dt: 20, cal: 0.6288, preset: 'arl' },   // from the original nd2 files (1.5903 px per µm)
   // Sudderick et al. 2026, made by tools/curate_chick.py. 10 min is from the paper. DF1 pixel size: the
   // tracks of Position 2 (CA) and Position 6 (2A) lie on the nuclei of S1 and S2 Video at 1.93 video px per tracking px, and the 50 µm bar
   // is 144 video px, so 0.670 µm in both (±0.7%, one video px of bar). S3 Video matches none of the micromass movies: DF1 value assumed
